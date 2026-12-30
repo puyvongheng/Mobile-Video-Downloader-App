@@ -2,6 +2,19 @@
 
 Production-oriented Android video and audio downloader built with **Kotlin**, **Jetpack Compose (Material 3)**, **Chaquopy (Python 3.11)**, **yt-dlp**, **FFmpegKit**, **Room**, **DataStore**, **Foreground Service**, and **MediaStore**.
 
+[![Download APK](https://img.shields.io/badge/Download-APK%20(Android)-2D9BD9?style=for-the-badge&logo=android&logoColor=white)](https://github.com/puyvongheng/Mobile-Video-Downloader-App/releases/latest)
+
+## Download APK
+
+1. Open the [**Latest Release**](https://github.com/puyvongheng/Mobile-Video-Downloader-App/releases/latest).
+2. Download **`KoyVideoDownloader-debug.apk`** (or **`app-debug.apk`**) under **Assets**.
+3. On your Android device, tap the downloaded APK and allow **Install unknown apps** if prompted.
+
+> **Latest verified local build**
+> - File: `app-debug.apk` (`131.64 MB`)
+> - Architectures: `arm64-v8a` & `x86_64` (Android 8.0+)
+> - SHA-256: `3A61964E6C0FB9D4A05CA6E4D71943D05A497F6FE604E58DB9214019D18AA1BE`
+
 ---
 
 ## Demo Screenshots
