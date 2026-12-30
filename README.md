@@ -4,6 +4,14 @@ Production-oriented Android video and audio downloader built with **Kotlin**, **
 
 ---
 
+## Demo Screenshots
+
+| Watch Player & Controls | Playlist Queue | Downloads Manager | Floating Detector |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/watch-player.jpg" width="220" alt="Watch Player" /> | <img src="docs/screenshots/watch-playlist.jpg" width="220" alt="Playlist Queue" /> | <img src="docs/screenshots/downloads.jpg" width="220" alt="Downloads Manager" /> | <img src="docs/screenshots/floating-detector.jpg" width="220" alt="Floating Detector" /> |
+
+---
+
 ## Architecture & Folder Structure
 
 ```text
