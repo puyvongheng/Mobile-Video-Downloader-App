@@ -33,14 +33,54 @@ class YouTubeUrlHelperTest {
     }
 
     @Test
-    fun buildEmbedUrl_includesAutoplayAndStartSeconds() {
+    fun buildEmbedUrl_includesAutoplayStartSecondsAndOrigin() {
         assertEquals(
             "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1",
             YouTubeUrlHelper.buildEmbedUrl("dQw4w9WgXcQ", startSeconds = 0),
         )
         assertEquals(
-            "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1&start=95",
-            YouTubeUrlHelper.buildEmbedUrl("dQw4w9WgXcQ", startSeconds = 95),
+            "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1&start=95&origin=https%3A%2F%2Fcom.koy.videodownloader",
+            YouTubeUrlHelper.buildEmbedUrl(
+                "dQw4w9WgXcQ",
+                startSeconds = 95,
+                origin = "https://com.koy.videodownloader",
+            ),
+        )
+    }
+
+    @Test
+    fun buildEmbedHtml_setsStrictReferrerAndIframeAttributes() {
+        val html = YouTubeUrlHelper.buildEmbedHtml(
+            videoId = "dQw4w9WgXcQ",
+            startSeconds = 30,
+            origin = "https://com.koy.videodownloader",
+        )
+        assertTrue(html.contains("<meta name=\"referrer\" content=\"strict-origin-when-cross-origin\" />"))
+        assertTrue(html.contains("referrerpolicy=\"strict-origin-when-cross-origin\""))
+        assertTrue(html.contains("https://www.youtube.com/embed/dQw4w9WgXcQ"))
+        assertTrue(html.contains("start=30"))
+        assertTrue(html.contains("origin=https%3A%2F%2Fcom.koy.videodownloader"))
+    }
+
+    @Test
+    fun optimizeThumbnailUrl_downgradesLargeYouTubeThumbnails() {
+        assertEquals(
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg",
+            YouTubeUrlHelper.optimizeThumbnailUrl(
+                "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+                compact = true,
+            ),
+        )
+        assertEquals(
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+            YouTubeUrlHelper.optimizeThumbnailUrl(
+                "https://i.ytimg.com/vi/dQw4w9WgXcQ/hq720.jpg?sqp=abc",
+                compact = false,
+            ),
+        )
+        assertEquals(
+            "https://example.com/poster.jpg",
+            YouTubeUrlHelper.optimizeThumbnailUrl("https://example.com/poster.jpg", compact = true),
         )
     }
 }

@@ -1188,7 +1188,7 @@ fun WatchScreen(
         playerBox(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 9f)
+                .aspectRatio(if (useOfficialYouTubePlayer) 16f / 10.6f else 16f / 9f)
                 .graphicsLayer {
                     transformOrigin = TransformOrigin(1f, 0.5f)
                     translationY = animatedDragY
@@ -1893,8 +1893,11 @@ fun WatchScreen(
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 if (entry.thumbnailUrl.startsWith("http")) {
+                                                    val optThumb = remember(entry.thumbnailUrl) {
+                                                        YouTubeUrlHelper.optimizeThumbnailUrl(entry.thumbnailUrl, compact = true)
+                                                    }
                                                     AsyncImage(
-                                                        model = entry.thumbnailUrl,
+                                                        model = optThumb,
                                                         contentDescription = entry.title,
                                                         contentScale = ContentScale.Crop,
                                                         modifier = Modifier.fillMaxSize(),
@@ -1963,78 +1966,204 @@ fun WatchScreen(
                 }
             }
 
-            // More Downloaded Videos (when playing an offline download)
+            // PlayTube-style Downloads Queue Card (when playing an offline download — includes active item like a playlist!)
             if (state.localEntity != null && state.otherLocalDownloads.isNotEmpty()) {
-                item(key = "more_offline_title") {
-                    Text(
-                        text = "More Downloaded Videos (${state.otherLocalDownloads.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-                itemsIndexed(
-                    items = state.otherLocalDownloads,
-                    key = { idx, item -> "off_${idx}_${item.taskId}" },
-                    contentType = { _, _ -> "offline_card" },
-                ) { _, dl ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .clickable { viewModel.openLocalDownload(dl) }
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                item(key = "offline_playlist_queue") {
+                    var queueExpanded by remember { mutableStateOf(true) }
+                    val activeTaskId = state.localEntity?.taskId
+                    val currentIndex = state.otherLocalDownloads
+                        .indexOfFirst { it.taskId == activeTaskId }
+                        .coerceAtLeast(0)
+
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(width = 112.dp, height = 63.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (dl.thumbnailUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = dl.thumbnailUrl,
-                                    contentDescription = dl.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { queueExpanded = !queueExpanded }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Icon(
-                                    imageVector = if (dl.isAudioOnly) Icons.Rounded.MusicNote else Icons.Rounded.GraphicEq,
+                                    imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
                                     contentDescription = null,
+                                    tint = KoyPrimary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Downloads Queue",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "${currentIndex + 1} / ${state.otherLocalDownloads.size} · Offline",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (queueExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = if (queueExpanded) "Collapse queue" else "Expand queue",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = dl.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "${dl.selectedFormat.uppercase()} · ${Formatters.formatBytes(dl.totalBytes)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+
+                            AnimatedVisibility(visible = queueExpanded) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 8.dp),
+                                ) {
+                                    state.otherLocalDownloads.forEachIndexed { idx, dl ->
+                                        val isCurrent = dl.taskId == activeTaskId
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(
+                                                    if (isCurrent) KoyPrimary.copy(alpha = 0.14f) else Color.Transparent,
+                                                )
+                                                .clickable { viewModel.openLocalDownload(dl) }
+                                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = if (isCurrent) "▸" else "${idx + 1}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isCurrent) KoyPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.width(22.dp),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(width = 104.dp, height = 58.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (dl.thumbnailUrl.isNotBlank()) {
+                                                    val optThumb = remember(dl.thumbnailUrl) {
+                                                        YouTubeUrlHelper.optimizeThumbnailUrl(dl.thumbnailUrl, compact = true)
+                                                    }
+                                                    AsyncImage(
+                                                        model = optThumb,
+                                                        contentDescription = dl.title,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize(),
+                                                    )
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(30.dp)
+                                                            .background(
+                                                                if (dl.isAudioOnly) KoyPrimary else MaterialTheme.colorScheme.outline,
+                                                                CircleShape,
+                                                            ),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (dl.isAudioOnly) Icons.Rounded.MusicNote else Icons.Rounded.GraphicEq,
+                                                            contentDescription = null,
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(16.dp),
+                                                        )
+                                                    }
+                                                }
+                                                if (isCurrent) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.BottomStart)
+                                                            .padding(4.dp)
+                                                            .clip(RoundedCornerShape(4.dp))
+                                                            .background(KoyPrimary)
+                                                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.GraphicEq,
+                                                            contentDescription = "Now playing",
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(12.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = dl.title,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isCurrent) KoyPrimary else MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = buildString {
+                                                        if (isCurrent) append("Now playing · ")
+                                                        append(dl.selectedFormat.uppercase())
+                                                        append(" · ")
+                                                        append(Formatters.formatBytes(dl.totalBytes))
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            // Up Next / Related YouTube videos (infinite scroll pagination)
+            // Up Next / Related YouTube videos (PlayTube Autoplay header + infinite scroll pagination)
             if (!settings.hideRelatedVideos && state.relatedItems.isNotEmpty()) {
                 item(key = "up_next_title") {
-                    Text(
-                        text = "Up Next",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Up Next",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "Autoplay",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(36.dp)
+                                    .height(20.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(KoyPrimary.copy(alpha = 0.28f))
+                                    .padding(2.dp),
+                                contentAlignment = Alignment.CenterEnd,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(KoyPrimary),
+                                )
+                            }
+                        }
+                    }
                 }
                 itemsIndexed(
                     items = state.relatedItems,

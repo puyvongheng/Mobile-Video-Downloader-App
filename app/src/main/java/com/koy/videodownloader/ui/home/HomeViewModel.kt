@@ -180,18 +180,48 @@ class HomeViewModel(
         _baseState.update { it.copy(urlInput = value, errorMessage = null) }
         suggestionsJob?.cancel()
         val trimmed = value.trim()
-        if (trimmed.length < 2 || UrlValidator.extractFirstUrl(trimmed) != null) {
+        if (trimmed.isEmpty() || UrlValidator.extractFirstUrl(trimmed) != null) {
             _baseState.update { it.copy(searchSuggestions = emptyList()) }
             return
         }
         suggestionsJob = viewModelScope.launch {
-            delay(250L)
-            val items = pythonEngine.getSearchSuggestions(trimmed)
+            delay(120L)
+            val items = fetchFastSearchSuggestions(trimmed)
+                .ifEmpty { pythonEngine.getSearchSuggestions(trimmed) }
             if (_baseState.value.urlInput.trim() == trimmed) {
                 _baseState.update { it.copy(searchSuggestions = items) }
             }
         }
     }
+
+    private suspend fun fetchFastSearchSuggestions(query: String, maxItems: Int = 8): List<String> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val encoded = java.net.URLEncoder.encode(query, Charsets.UTF_8.name())
+                val endpoint = "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=km&gl=KH&q=$encoded"
+                val conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 2000
+                    readTimeout = 2000
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Android 14; Mobile) AppleWebKit/537.36")
+                }
+                try {
+                    if (conn.responseCode != 200) return@runCatching emptyList()
+                    val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val arr = org.json.JSONArray(body)
+                    if (arr.length() < 2) return@runCatching emptyList()
+                    val list = arr.optJSONArray(1) ?: return@runCatching emptyList()
+                    buildList {
+                        for (i in 0 until minOf(list.length(), maxItems)) {
+                            val item = list.optString(i).trim()
+                            if (item.isNotEmpty()) add(item)
+                        }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrDefault(emptyList())
+        }
 
     fun clearSearchSuggestions() {
         suggestionsJob?.cancel()

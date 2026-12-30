@@ -596,32 +596,91 @@ fun YouScreen(
         item(key = "you_library_rows") {
             Column(
                 modifier = Modifier.padding(horizontal = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                LibraryRowCard(
-                    icon = Icons.Rounded.DownloadDone,
-                    title = "Your downloads",
-                    subtitle = "${completedDownloads.size} saved offline",
-                    onClick = onOpenDownloads,
-                )
-                LibraryRowCard(
-                    icon = Icons.Rounded.VideoLibrary,
-                    title = "Saved videos",
-                    subtitle = "${videoDownloads.size} videos",
-                    onClick = onOpenDownloads,
-                )
-                LibraryRowCard(
-                    icon = Icons.Rounded.MusicNote,
-                    title = "Saved music / MP3",
-                    subtitle = "${audioDownloads.size} tracks",
-                    onClick = onOpenDownloads,
-                )
-                LibraryRowCard(
-                    icon = Icons.Rounded.Restore,
-                    title = "Restore old downloads",
-                    subtitle = "Scan Movies/KoyDownloader & Music/KoyDownloader",
-                    onClick = onRestoreOldDownloads,
-                )
+                PlayTubeDotHeader(label = "LIBRARY")
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column {
+                        PlayTubeMenuRow(
+                            icon = Icons.Rounded.History,
+                            title = "History",
+                            onClick = { onOpenYouTubeUrl("https://m.youtube.com/feed/history") },
+                        )
+                        PlayTubeMenuDivider()
+                        PlayTubeMenuRow(
+                            icon = Icons.Rounded.VideoLibrary,
+                            title = "Watch later",
+                            onClick = { onOpenYouTubeUrl("https://m.youtube.com/playlist?list=WL") },
+                        )
+                        PlayTubeMenuDivider()
+                        PlayTubeMenuRow(
+                            icon = Icons.Rounded.DownloadDone,
+                            title = "Downloads",
+                            trailingText = "${completedDownloads.size}",
+                            onClick = onOpenDownloads,
+                        )
+                        PlayTubeMenuDivider()
+                        PlayTubeMenuRow(
+                            icon = Icons.Rounded.MusicNote,
+                            title = "Saved Music / MP3",
+                            trailingText = "${audioDownloads.size}",
+                            onClick = onOpenDownloads,
+                        )
+                    }
+                }
+
+                PlayTubeDotHeader(label = "SUPPORT")
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column {
+                        PlayTubeMenuRow(
+                            icon = Icons.Rounded.Settings,
+                            title = "Settings",
+                            trailingText = "v1.0.2",
+                            onClick = onOpenSettings,
+                        )
+                        PlayTubeMenuDivider()
+                        PlayTubeMenuRow(
+                            icon = Icons.Rounded.Restore,
+                            title = "Restore saved downloads",
+                            onClick = onRestoreOldDownloads,
+                        )
+                        PlayTubeMenuDivider()
+                        PlayTubeMenuRow(
+                            icon = Icons.Rounded.AccountCircle,
+                            title = if (isSignedIn) "YouTube Account (Signed in)" else "Sign in Google / YouTube",
+                            onClick = onOpenYouTubeSignIn,
+                        )
+                    }
+                }
+
+                PlayTubeDotHeader(label = "LEGAL")
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column {
+                        PlayTubeMenuRow(
+                            icon = Icons.Rounded.History,
+                            title = "Liked Videos",
+                            onClick = { onOpenYouTubeUrl("https://m.youtube.com/playlist?list=LL") },
+                        )
+                        PlayTubeMenuDivider()
+                        PlayTubeMenuRow(
+                            icon = Icons.Rounded.VideoLibrary,
+                            title = "Subscriptions",
+                            onClick = { onOpenYouTubeUrl("https://m.youtube.com/feed/subscriptions") },
+                        )
+                    }
+                }
             }
         }
 
@@ -631,7 +690,7 @@ fun YouScreen(
             "Music" -> audioDownloads
             else -> completedDownloads
         }
-        items(filteredItems.take(8), key = { "lib_${it.taskId}" }) { dl ->
+        items(filteredItems.take(6), key = { "lib_${it.taskId}" }) { dl ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -642,13 +701,16 @@ fun YouScreen(
                 Box(
                     modifier = Modifier
                         .size(width = 110.dp, height = 62.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (dl.thumbnailUrl.isNotBlank()) {
+                        val optThumb = remember(dl.thumbnailUrl) {
+                            com.koy.videodownloader.utils.YouTubeUrlHelper.optimizeThumbnailUrl(dl.thumbnailUrl, compact = true)
+                        }
                         AsyncImage(
-                            model = dl.thumbnailUrl,
+                            model = optThumb,
                             contentDescription = dl.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
@@ -657,6 +719,7 @@ fun YouScreen(
                         Icon(
                             imageVector = if (dl.isAudioOnly) Icons.Rounded.MusicNote else Icons.Rounded.PlayArrow,
                             contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -665,6 +728,7 @@ fun YouScreen(
                     Text(
                         text = dl.title,
                         style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -676,42 +740,111 @@ fun YouScreen(
                 }
             }
         }
+
+        item(key = "you_footer") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "KoyTube",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = "VERSION 1.0.2 · BUILD 3",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun LibraryRowCard(
+private fun PlayTubeDotHeader(label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(start = 6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(com.koy.videodownloader.ui.theme.KoyPrimary),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun PlayTubeMenuDivider() {
+    androidx.compose.material3.HorizontalDivider(
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+        modifier = Modifier.padding(horizontal = 16.dp),
+    )
+}
+
+@Composable
+private fun PlayTubeMenuRow(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    trailingText: String? = null,
     onClick: () -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(20.dp),
+            )
         }
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        if (!trailingText.isNullOrBlank()) {
+            Text(
+                text = trailingText,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 6.dp),
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }

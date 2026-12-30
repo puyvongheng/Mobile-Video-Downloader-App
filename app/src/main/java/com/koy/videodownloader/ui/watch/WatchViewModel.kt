@@ -504,10 +504,10 @@ class WatchViewModel(
         }
         playerController.playLocal(entity, resumePositionMs = resumeMs)
         viewModelScope.launch {
-            val others = repository.getAll()
-                .filter { it.status == DownloadStatus.COMPLETED && it.taskId != entity.taskId }
+            val queue = repository.getAll()
+                .filter { it.status == DownloadStatus.COMPLETED }
                 .sortedByDescending { it.completedAt ?: it.createdAt }
-            _baseState.update { it.copy(otherLocalDownloads = others) }
+            _baseState.update { it.copy(otherLocalDownloads = queue) }
         }
     }
 

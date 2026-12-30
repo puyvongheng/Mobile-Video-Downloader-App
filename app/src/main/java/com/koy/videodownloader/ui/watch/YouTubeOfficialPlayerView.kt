@@ -14,10 +14,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,9 +52,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.koy.videodownloader.utils.YouTubeUrlHelper
 
 /**
- * Plays a YouTube video inside the official YouTube embedded WebView player using the app's
- * shared CookieManager session so YouTube itself records Watch History directly to the user's
- * signed-in Google account across all devices.
+ * Plays a YouTube video inside the official YouTube embedded WebView player using
+ * loadDataWithBaseURL with the app package ID origin ("https://<packageName>") and
+ * strict-origin-when-cross-origin referrer policy to satisfy YouTube Error 153 requirements
+ * while recording Watch History directly to the signed-in Google account.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -59,8 +66,17 @@ fun YouTubeOfficialPlayerView(
     onSwitchToExoPlayer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val embedUrl = remember(videoId, startSeconds) {
-        YouTubeUrlHelper.buildEmbedUrl(videoId = videoId, startSeconds = startSeconds)
+    val context = LocalContext.current
+    val appOrigin = remember(context) { "https://${context.packageName}" }
+    val embedHtml = remember(videoId, startSeconds, appOrigin) {
+        YouTubeUrlHelper.buildEmbedHtml(
+            videoId = videoId,
+            startSeconds = startSeconds,
+            origin = appOrigin,
+        )
+    }
+    val cacheKey = remember(videoId, startSeconds, appOrigin) {
+        "$videoId|$startSeconds|$appOrigin"
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -81,131 +97,146 @@ fun YouTubeOfficialPlayerView(
         }
     }
 
-    Box(modifier = modifier.background(Color.Black)) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    )
-                    setBackgroundColor(AndroidColor.BLACK)
-
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    @Suppress("DEPRECATION")
-                    settings.databaseEnabled = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    settings.loadWithOverviewMode = true
-                    settings.useWideViewPort = true
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                    // Match BuiltInBrowserScreen so Google/YouTube sessions stay consistent.
-                    settings.userAgentString = settings.userAgentString
-                        ?.replace("; wv", "")
-                        ?.replace(Regex("""\bVersion/\d+\.\d+\s*"""), "")
-                        ?: settings.userAgentString
-
-                    val cookieManager = CookieManager.getInstance()
-                    cookieManager.setAcceptCookie(true)
-                    cookieManager.setAcceptThirdPartyCookies(this, true)
-
-                    webViewClient = WebViewClient()
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                            if (view == null) return
-                            customFullscreenView = view
-                            customViewCallback = callback
-                        }
-
-                        override fun onHideCustomView() {
-                            customFullscreenView = null
-                            customViewCallback?.onCustomViewHidden()
-                            customViewCallback = null
-                        }
-                    }
-
-                    tag = embedUrl
-                    loadUrl(embedUrl)
-                    webViewRef = this
-                }
-            },
-            update = { view ->
-                if (view.tag != embedUrl) {
-                    view.tag = embedUrl
-                    view.loadUrl(embedUrl)
-                }
-                webViewRef = view
-            },
-            onRelease = { view ->
-                runCatching {
-                    customViewCallback?.onCustomViewHidden()
-                    customFullscreenView = null
-                    customViewCallback = null
-                    view.stopLoading()
-                    view.loadUrl("about:blank")
-                    view.onPause()
-                    view.destroy()
-                }
-                if (webViewRef === view) webViewRef = null
-            },
-        )
-
-        // Overlay fullscreen view if the user taps fullscreen inside the YouTube player.
-        customFullscreenView?.let { fsView ->
-            AndroidView(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black),
-                factory = {
-                    (fsView.parent as? ViewGroup)?.removeView(fsView)
-                    fsView
-                },
-            )
-        }
-
-        // Subtle back button in top-left corner.
-        IconButton(
-            onClick = onBack,
+    Column(modifier = modifier.background(Color.Black)) {
+        // Slim top chrome strip placed OUTSIDE the iframe so player controls stay 100% unobstructed.
+        Row(
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(6.dp)
-                .size(34.dp)
-                .background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                .fillMaxWidth()
+                .height(36.dp)
+                .background(Color(0xFF0A0A0C))
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Back",
-                tint = Color.White,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-
-        // Compact status badge in top-right corner allowing one-tap switch back to ExoPlayer.
-        Surface(
-            color = Color.Black.copy(alpha = 0.65f),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(6.dp)
-                .clickable(onClick = onSwitchToExoPlayer),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.size(32.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Sync,
-                    contentDescription = null,
-                    tint = Color(0xFF4ADE80),
-                    modifier = Modifier.size(13.dp),
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
                 )
-                Text(
-                    text = "YouTube History Sync",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
+            }
+
+            Surface(
+                color = Color(0xFF1E1E22),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.clickable(onClick = onSwitchToExoPlayer),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(Color(0xFF22C55E), CircleShape),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.Sync,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "YT Sync · Switch Player",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .background(Color.Black),
+        ) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                        setBackgroundColor(AndroidColor.BLACK)
+
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        @Suppress("DEPRECATION")
+                        settings.databaseEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        settings.loadWithOverviewMode = true
+                        settings.useWideViewPort = true
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        // Match BuiltInBrowserScreen so Google/YouTube sessions stay consistent.
+                        settings.userAgentString = settings.userAgentString
+                            ?.replace("; wv", "")
+                            ?.replace(Regex("""\bVersion/\d+\.\d+\s*"""), "")
+                            ?: settings.userAgentString
+
+                        val cookieManager = CookieManager.getInstance()
+                        cookieManager.setAcceptCookie(true)
+                        cookieManager.setAcceptThirdPartyCookies(this, true)
+
+                        webViewClient = WebViewClient()
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                if (view == null) return
+                                customFullscreenView = view
+                                customViewCallback = callback
+                            }
+
+                            override fun onHideCustomView() {
+                                customFullscreenView = null
+                                customViewCallback?.onCustomViewHidden()
+                                customViewCallback = null
+                            }
+                        }
+
+                        tag = cacheKey
+                        loadDataWithBaseURL(appOrigin, embedHtml, "text/html", "UTF-8", null)
+                        webViewRef = this
+                    }
+                },
+                update = { view ->
+                    if (view.tag != cacheKey) {
+                        view.tag = cacheKey
+                        view.loadDataWithBaseURL(appOrigin, embedHtml, "text/html", "UTF-8", null)
+                    }
+                    webViewRef = view
+                },
+                onRelease = { view ->
+                    runCatching {
+                        customViewCallback?.onCustomViewHidden()
+                        customFullscreenView = null
+                        customViewCallback = null
+                        view.stopLoading()
+                        view.loadUrl("about:blank")
+                        view.onPause()
+                        view.destroy()
+                    }
+                    if (webViewRef === view) webViewRef = null
+                },
+            )
+
+            // Overlay fullscreen view if the user taps fullscreen inside the YouTube player.
+            customFullscreenView?.let { fsView ->
+                AndroidView(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black),
+                    factory = {
+                        (fsView.parent as? ViewGroup)?.removeView(fsView)
+                        fsView
+                    },
                 )
             }
         }

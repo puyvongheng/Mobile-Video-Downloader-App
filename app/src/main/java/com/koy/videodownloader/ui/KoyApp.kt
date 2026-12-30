@@ -19,21 +19,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DownloadForOffline
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Subscriptions
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -54,6 +56,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -68,7 +71,6 @@ import com.koy.videodownloader.ui.browser.BuiltInBrowserScreen
 import com.koy.videodownloader.ui.channel.ChannelScreen
 import com.koy.videodownloader.ui.channel.ChannelViewModel
 import com.koy.videodownloader.ui.components.GlassAmbientBackdrop
-import com.koy.videodownloader.ui.components.glassBorderBrush
 import com.koy.videodownloader.ui.components.glassNavSurfaceColor
 import com.koy.videodownloader.ui.home.HomeScreen
 import com.koy.videodownloader.ui.home.HomeViewModel
@@ -78,6 +80,7 @@ import com.koy.videodownloader.ui.settings.SettingsScreen
 import com.koy.videodownloader.ui.settings.SettingsViewModel
 import com.koy.videodownloader.ui.share.QuickDownloadScreen
 import com.koy.videodownloader.ui.share.QuickDownloadViewModel
+import com.koy.videodownloader.ui.theme.KoyPrimary
 import com.koy.videodownloader.ui.theme.KoyVideoDownloaderTheme
 import com.koy.videodownloader.ui.watch.WatchScreen
 import com.koy.videodownloader.ui.watch.WatchViewModel
@@ -86,12 +89,19 @@ import com.koy.videodownloader.utils.ShareEvent
 import com.koy.videodownloader.utils.ShareIntentResult
 import kotlinx.coroutines.launch
 
-enum class KoyRoute(val route: String, val label: String, val icon: ImageVector) {
-    HOME("home", "Home", Icons.Rounded.Home),
-    DOWNLOADS("downloads", "Downloads", Icons.Rounded.Download),
-    YOU("you", "You", Icons.Rounded.Person),
-    SETTINGS("settings", "Settings", Icons.Rounded.Settings),
+enum class KoyRoute(
+    val route: String,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+) {
+    HOME("home", "Home", Icons.Rounded.Home, Icons.Outlined.Home),
+    SUBSCRIPTIONS("subscriptions", "Subscriptions", Icons.Rounded.Subscriptions, Icons.Outlined.Subscriptions),
+    DOWNLOADS("downloads", "Download", Icons.Rounded.DownloadForOffline, Icons.Outlined.DownloadForOffline),
+    YOU("you", "About us", Icons.Rounded.Info, Icons.Outlined.Info),
 }
+
+private const val SETTINGS_ROUTE = "settings"
 
 private const val QUICK_SHARE_ROUTE = "share_download"
 private const val BROWSER_ROUTE = "in_app_browser"
@@ -290,153 +300,174 @@ fun KoyApp(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 if (showBottomBar) {
-                    Column {
-                        // Floating YouTube-style bottom-right Mini-Player card when minimized
+                    Column(modifier = Modifier.background(glassNavSurfaceColor())) {
+                        // PlayTube full-width horizontal Mini-Player right above the bottom nav bar
                         if (playerSession.sourceUrl.isNotBlank() && playerSession.title.isNotBlank()) {
-                            Box(
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            )
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(end = 10.dp, bottom = 8.dp),
-                                contentAlignment = Alignment.CenterEnd,
+                                    .height(58.dp)
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .clickable {
+                                        navController.navigate(WATCH_ROUTE) { launchSingleTop = true }
+                                    }
+                                    .padding(end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = Color.Black,
-                                    shadowElevation = 10.dp,
+                                Box(
                                     modifier = Modifier
-                                        .width(196.dp)
-                                        .height(110.dp)
+                                        .width(96.dp)
+                                        .height(58.dp)
+                                        .background(Color.Black),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (playerSession.thumbnailUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = playerSession.thumbnailUrl,
+                                            contentDescription = playerSession.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            tint = KoyPrimary,
+                                            modifier = Modifier.size(26.dp),
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Text(
+                                        text = playerSession.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = if (playerSession.isPlaying) "Playing · Tap to open" else "Paused · Tap to open",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Surface(
+                                    shape = androidx.compose.foundation.shape.CircleShape,
+                                    color = KoyPrimary.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.5.dp, KoyPrimary),
+                                    modifier = Modifier
+                                        .size(38.dp)
                                         .clickable {
-                                            navController.navigate(WATCH_ROUTE) { launchSingleTop = true }
+                                            val p = container.playerController.exoPlayer
+                                            if (p.isPlaying) p.pause() else p.play()
                                         },
                                 ) {
-                                    Box(modifier = Modifier.fillMaxSize()) {
-                                        if (playerSession.thumbnailUrl.isNotBlank()) {
-                                            AsyncImage(
-                                                model = playerSession.thumbnailUrl,
-                                                contentDescription = playerSession.title,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PlayArrow,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.align(Alignment.Center).size(32.dp),
-                                            )
-                                        }
-                                        // Top-left Play / Pause circle
-                                        IconButton(
-                                            onClick = {
-                                                val p = container.playerController.exoPlayer
-                                                if (p.isPlaying) p.pause() else p.play()
-                                            },
-                                            modifier = Modifier
-                                                .align(Alignment.TopStart)
-                                                .padding(6.dp)
-                                                .size(30.dp)
-                                                .background(Color.Black.copy(alpha = 0.6f), androidx.compose.foundation.shape.CircleShape),
-                                        ) {
-                                            Icon(
-                                                imageVector = if (playerSession.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                                contentDescription = "Play or pause",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                        // Top-right Close X circle
-                                        IconButton(
-                                            onClick = { container.playerController.stopAndClear() },
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(6.dp)
-                                                .size(30.dp)
-                                                .background(Color.Black.copy(alpha = 0.6f), androidx.compose.foundation.shape.CircleShape),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Close mini player",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                        // Subtle bottom title strip
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.BottomCenter)
-                                                .fillMaxWidth()
-                                                .background(Color.Black.copy(alpha = 0.62f))
-                                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                                        ) {
-                                            Text(
-                                                text = playerSession.title,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (playerSession.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            contentDescription = "Play or pause",
+                                            tint = MaterialTheme.colorScheme.onBackground,
+                                            modifier = Modifier.size(20.dp),
+                                        )
                                     }
+                                }
+                                IconButton(
+                                    onClick = { container.playerController.stopAndClear() },
+                                    modifier = Modifier.size(38.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Close mini player",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
                                 }
                             }
                         }
 
-                        // Floating Glass Pill Bottom Navigation Bar
-                        Surface(
-                            shape = RoundedCornerShape(28.dp),
-                            color = glassNavSurfaceColor(),
-                            shadowElevation = 12.dp,
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                        )
+
+                        // Clean flat full-width PlayTube 4-tab Bottom Navigation Bar
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .border(
-                                    BorderStroke(1.dp, glassBorderBrush()),
-                                    RoundedCornerShape(28.dp),
-                                ),
+                                .height(60.dp)
+                                .background(glassNavSurfaceColor()),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                        NavigationBar(
-                            containerColor = Color.Transparent,
-                            tonalElevation = 0.dp,
-                            modifier = Modifier.height(66.dp),
-                        ) {
-                        KoyRoute.entries.forEach { dest ->
-                            val selected = currentRoute == dest.route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = {
-                                    if (dest == KoyRoute.HOME && selected) {
-                                        homeRetapNonce.intValue++
-                                    } else {
-                                        navController.navigate(dest.route) {
-                                            popUpTo(navController.graph.findStartDestination().id) {
-                                                saveState = true
+                            KoyRoute.entries.forEach { dest ->
+                                val selected = currentRoute == dest.route
+                                val tint = if (selected) KoyPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(60.dp)
+                                        .clickable {
+                                            if (dest == KoyRoute.HOME && selected) {
+                                                homeRetapNonce.intValue++
+                                            } else {
+                                                navController.navigate(dest.route) {
+                                                    popUpTo(navController.graph.findStartDestination().id) {
+                                                        saveState = true
+                                                    }
+                                                    launchSingleTop = true
+                                                    restoreState = true
+                                                }
                                             }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    }
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                                ),
-                                icon = {
+                                        },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    val iconVec = if (selected) dest.selectedIcon else dest.unselectedIcon
                                     if (dest == KoyRoute.DOWNLOADS && activeCount > 0) {
                                         BadgedBox(
-                                            badge = { Badge { Text(activeCount.toString()) } },
+                                            badge = {
+                                                Badge(containerColor = KoyPrimary, contentColor = Color.White) {
+                                                    Text(activeCount.toString())
+                                                }
+                                            },
                                         ) {
-                                            Icon(dest.icon, contentDescription = dest.label)
+                                            Icon(
+                                                imageVector = iconVec,
+                                                contentDescription = dest.label,
+                                                tint = tint,
+                                                modifier = Modifier.size(24.dp),
+                                            )
                                         }
                                     } else {
-                                        Icon(dest.icon, contentDescription = dest.label)
+                                        Icon(
+                                            imageVector = iconVec,
+                                            contentDescription = dest.label,
+                                            tint = tint,
+                                            modifier = Modifier.size(24.dp),
+                                        )
                                     }
-                                },
-                                label = { Text(dest.label) },
-                            )
-                        }
-                        }
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = dest.label,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = tint,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -448,6 +479,40 @@ fun KoyApp(
                 modifier = Modifier.padding(innerPadding),
             ) {
                 composable(KoyRoute.HOME.route) {
+                    HomeScreen(
+                        viewModel = homeViewModel,
+                        onNavigateToDownloads = navigateToDownloads,
+                        onOpenVideo = openRemoteVideo,
+                        onOpenChannel = openChannel,
+                        onOpenBrowser = {
+                            navController.navigate(BROWSER_ROUTE) { launchSingleTop = true }
+                        },
+                        onOpenYouTubeAccount = {
+                            browserStartUrl.value = com.koy.videodownloader.utils.BrowserCookieSync.YOUTUBE_HOME_URL
+                            navController.navigate(BROWSER_ROUTE) { launchSingleTop = true }
+                        },
+                        onOpenUrlInBrowser = { url ->
+                            browserStartUrl.value = url
+                            navController.navigate(BROWSER_ROUTE) { launchSingleTop = true }
+                        },
+                        onImportMediaClick = {
+                            showAppMediaBrowser.value = true
+                        },
+                        onDeleteDownload = { taskId ->
+                            scope.launch {
+                                container.downloadCoordinator.deleteTask(taskId)
+                                showMessage("Removed from downloads.")
+                            }
+                        },
+                        homeRetapNonce = homeRetapNonce.intValue,
+                        hideFeedActionIcons = settings.hideFeedActionIcons,
+                        onShowMessage = showMessage,
+                    )
+                }
+                composable(KoyRoute.SUBSCRIPTIONS.route) {
+                    LaunchedEffect(Unit) {
+                        homeViewModel.loadCategoryFeed("Subscriptions")
+                    }
                     HomeScreen(
                         viewModel = homeViewModel,
                         onNavigateToDownloads = navigateToDownloads,
@@ -565,10 +630,8 @@ fun KoyApp(
                         watchHistory = watchHistory,
                         downloads = allDownloads,
                         onOpenSettings = {
-                            navController.navigate(KoyRoute.SETTINGS.route) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            navController.navigate(SETTINGS_ROUTE) {
                                 launchSingleTop = true
-                                restoreState = true
                             }
                         },
                         onOpenYouTubeSignIn = {
@@ -629,12 +692,13 @@ fun KoyApp(
                         onPlayRemoteUrl = { url -> openRemoteVideo(url, false) },
                     )
                 }
-                composable(KoyRoute.SETTINGS.route) {
+                composable(SETTINGS_ROUTE) {
                     SettingsScreen(
                         viewModel = settingsViewModel,
                         isFloatingAssistantRunning = floatingState.isServiceRunning,
                         cookieStore = container.cookieStore,
                         foregroundAppMonitor = container.foregroundAppMonitor,
+                        onBack = { navController.popBackStack() },
                         onOpenYouTubeBrowser = {
                             browserStartUrl.value = com.koy.videodownloader.utils.BrowserCookieSync.YOUTUBE_SIGN_IN_URL
                             navController.navigate(BROWSER_ROUTE) { launchSingleTop = true }

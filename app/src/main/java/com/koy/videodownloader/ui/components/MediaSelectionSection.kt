@@ -312,35 +312,42 @@ private fun LargeModeSelectorRow(
     audioCount: Int,
     onModeSelected: (DownloadMode) -> Unit,
 ) {
-    Row(
+    // PlayTube segmented capsule toggle: Video | Audio (Screenshots #9 & #10)
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ModeCardButton(
-            title = "MP4",
-            subtitle = "Video · $videoCount options",
-            icon = Icons.Rounded.Videocam,
-            selected = selectedMode == DownloadMode.VIDEO,
-            enabled = videoCount > 0,
-            onClick = { onModeSelected(DownloadMode.VIDEO) },
-            modifier = Modifier.weight(1f),
-        )
-        ModeCardButton(
-            title = "MP3",
-            subtitle = "Audio · $audioCount options",
-            icon = Icons.Rounded.MusicNote,
-            selected = selectedMode == DownloadMode.AUDIO,
-            enabled = audioCount > 0,
-            onClick = { onModeSelected(DownloadMode.AUDIO) },
-            modifier = Modifier.weight(1f),
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            SegmentedModePill(
+                title = "Video",
+                icon = Icons.Rounded.Videocam,
+                selected = selectedMode == DownloadMode.VIDEO,
+                enabled = videoCount > 0,
+                onClick = { onModeSelected(DownloadMode.VIDEO) },
+                modifier = Modifier.weight(1f),
+            )
+            SegmentedModePill(
+                title = "Audio",
+                icon = Icons.Rounded.MusicNote,
+                selected = selectedMode == DownloadMode.AUDIO,
+                enabled = audioCount > 0,
+                onClick = { onModeSelected(DownloadMode.AUDIO) },
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
 @Composable
-private fun ModeCardButton(
+private fun SegmentedModePill(
     title: String,
-    subtitle: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     selected: Boolean,
     enabled: Boolean,
@@ -348,76 +355,45 @@ private fun ModeCardButton(
     modifier: Modifier = Modifier,
 ) {
     val bgColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
-        label = "mode_bg",
+        targetValue = if (selected) KoyPrimary else Color.Transparent,
+        label = "seg_mode_bg",
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-        label = "mode_border",
-    )
-    val contentTint by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        label = "mode_tint",
-    )
-
-    Card(
+    Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(24.dp))
             .clickable(enabled = enabled, onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = bgColor),
-        border = BorderStroke(if (selected) 2.dp else 1.dp, borderColor),
+        shape = RoundedCornerShape(24.dp),
+        color = bgColor,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(
-                        if (selected) {
-                            Brush.linearGradient(listOf(KoyPrimary, KoySecondary))
-                        } else {
-                            Brush.linearGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.surfaceVariant,
-                                    MaterialTheme.colorScheme.surfaceVariant,
-                                )
-                            )
-                        }
-                    ),
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
-                    tint = if (selected) Color.White else contentTint,
-                    modifier = Modifier.size(24.dp),
+                    tint = if (selected) KoyPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = if (selected) MaterialTheme.colorScheme.onSurface else contentTint,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
         }
     }
 }

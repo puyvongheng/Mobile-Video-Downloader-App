@@ -106,6 +106,7 @@ class KoyApplication : Application(), ImageLoaderFactory {
             }
             .respectCacheHeaders(false)
             .allowHardware(true)
+            .allowRgb565(true)
             .crossfade(120)
             .build()
     }

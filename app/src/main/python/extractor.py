@@ -1299,14 +1299,17 @@ def _build_feed_items(
 
 
 def get_search_suggestions(query: str, max_items: int = 8) -> str:
-    """Fetch live YouTube search autocomplete suggestions."""
+    """Fetch live YouTube search autocomplete suggestions (supports 1-char Khmer queries)."""
     cleaned = _CONTROL_CHAR_RE.sub("", str(query or "")).strip()
-    if len(cleaned) < 2:
+    if len(cleaned) < 1:
         return json.dumps([])
     try:
         from urllib.parse import quote
 
-        suggest_url = f"https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q={quote(cleaned)}"
+        suggest_url = (
+            f"https://suggestqueries.google.com/complete/search"
+            f"?client=firefox&ds=yt&hl=km&gl=KH&q={quote(cleaned)}"
+        )
         req = urllib.request.Request(
             suggest_url,
             headers={"User-Agent": config.DEFAULT_USER_AGENT},

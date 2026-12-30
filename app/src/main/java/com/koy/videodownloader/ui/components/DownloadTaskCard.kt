@@ -202,8 +202,14 @@ fun DownloadTaskCard(
                     }
 
                     if (task.thumbnailUrl.isNotBlank()) {
+                        val optThumb = remember(task.thumbnailUrl) {
+                            com.koy.videodownloader.utils.YouTubeUrlHelper.optimizeThumbnailUrl(
+                                task.thumbnailUrl,
+                                compact = true,
+                            )
+                        }
                         AsyncImage(
-                            model = task.thumbnailUrl,
+                            model = optThumb,
                             contentDescription = task.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.matchParentSize(),
@@ -221,6 +227,24 @@ fun DownloadTaskCard(
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    if (task.isAudioOnly) {
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .background(
+                                    com.koy.videodownloader.ui.theme.KoyPrimary,
+                                    androidx.compose.foundation.shape.CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
                     }
                     if (task.durationSeconds > 0) {
                         Surface(

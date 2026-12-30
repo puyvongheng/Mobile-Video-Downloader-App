@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -253,23 +254,48 @@ fun DownloadManagerScreen(
             }
         }
 
+        // PlayTube 3-tab red-underlined bar: Download | Songs | Videos (Screenshot #8)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            DownloadFilter.entries.forEach { filter ->
-                FilterChip(
-                    selected = state.filter == filter,
-                    onClick = { viewModel.onFilterSelected(filter) },
-                    label = { Text(filter.label) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = Color.White,
-                    ),
-                )
+            listOf(
+                DownloadFilter.ALL to "Download",
+                DownloadFilter.AUDIO to "Songs",
+                DownloadFilter.VIDEOS to "Videos",
+            ).forEach { (filter, label) ->
+                val selected = state.filter == filter
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { viewModel.onFilterSelected(filter) }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onBackground
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(if (selected) 56.dp else 0.dp)
+                            .height(2.5.dp)
+                            .background(
+                                if (selected) com.koy.videodownloader.ui.theme.KoyPrimary else Color.Transparent,
+                                RoundedCornerShape(2.dp),
+                            ),
+                    )
+                }
             }
         }
 

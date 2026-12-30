@@ -84,11 +84,13 @@ fun YouTubeVideoFeedCard(
             .background(MaterialTheme.colorScheme.background)
             .clickable(onClick = onPlayClick),
     ) {
-        // Edge-to-edge 16:9 Thumbnail / Inline Autoplay Preview
+        // Rounded 16:9 Thumbnail / Inline Autoplay Preview matching PlayTube cards
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 12.dp)
                 .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(14.dp))
                 .background(Color.Black),
         ) {
             if (isPreviewActive && previewPlayer != null) {
@@ -113,10 +115,16 @@ fun YouTubeVideoFeedCard(
                 )
             } else if (item.thumbnailUrl.isNotBlank()) {
                 val context = LocalContext.current
-                val imageRequest = remember(item.thumbnailUrl) {
+                val optimizedUrl = remember(item.thumbnailUrl) {
+                    com.koy.videodownloader.utils.YouTubeUrlHelper.optimizeThumbnailUrl(
+                        item.thumbnailUrl,
+                        compact = false,
+                    )
+                }
+                val imageRequest = remember(optimizedUrl) {
                     ImageRequest.Builder(context)
-                        .data(item.thumbnailUrl)
-                        .size(640, 360)
+                        .data(optimizedUrl)
+                        .size(480, 270)
                         .crossfade(false)
                         .build()
                 }

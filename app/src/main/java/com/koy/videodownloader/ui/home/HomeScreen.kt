@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,26 +26,30 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,10 +67,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
@@ -82,11 +87,8 @@ import com.koy.videodownloader.ui.components.MediaSelectionSection
 import com.koy.videodownloader.ui.components.UnavailableMediaCard
 import com.koy.videodownloader.ui.components.YouTubeFeedSkeletonCard
 import com.koy.videodownloader.ui.components.YouTubeVideoFeedCard
+import com.koy.videodownloader.ui.theme.KoyPrimary
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.mapNotNull
 
 @OptIn(FlowPreview::class)
 @Composable
@@ -109,6 +111,7 @@ fun HomeScreen(
     val clipboardManager = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
     var searchBarExpanded by remember { mutableStateOf(false) }
+    var searchFilter by remember { mutableStateOf("All") }
 
     LaunchedEffect(Unit) {
         val clipText = runCatching { clipboardManager.getText()?.text }.getOrNull()
@@ -186,140 +189,221 @@ fun HomeScreen(
             .background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(vertical = 4.dp),
     ) {
-        // YouTube-style Top Header Bar
+        // PlayTube-style Top Header Bar OR Search Header (Screenshots #1, #2, #5)
         item(key = "yt_top_bar") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(7.dp),
-                    color = Color(0xFFFF0033),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp).size(18.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "KoyTube",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { searchBarExpanded = !searchBarExpanded }) {
-                    Icon(Icons.Rounded.Search, contentDescription = "Search or paste URL")
-                }
-                IconButton(onClick = onImportMediaClick) {
-                    Icon(Icons.Rounded.FolderOpen, contentDescription = "Import media")
-                }
-                IconButton(onClick = onOpenBrowser) {
-                    Icon(Icons.Rounded.Language, contentDescription = "Koy Browser")
-                }
-                IconButton(onClick = onOpenYouTubeAccount) {
-                    Icon(Icons.Rounded.AccountCircle, contentDescription = "YouTube Account")
-                }
-            }
-        }
-
-        // Expandable Search / URL Extractor Bar
-        item(key = "search_bar") {
-            AnimatedVisibility(
-                visible = searchBarExpanded || state.urlInput.isNotBlank() || state.metadata != null,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-            ) {
-                OutlinedTextField(
-                    value = state.urlInput,
-                    onValueChange = viewModel::onUrlChanged,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    placeholder = { Text("Search YouTube or paste any URL…") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (state.urlInput.isNotEmpty()) {
-                            IconButton(
-                                onClick = {
+            if (searchBarExpanded || state.urlInput.isNotBlank()) {
+                Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = {
+                                focusManager.clearFocus()
+                                searchBarExpanded = false
+                                viewModel.clearSearchSuggestions()
+                                if (state.activeSearchQuery.isBlank() && state.metadata == null) {
                                     viewModel.onClearUrl()
-                                    searchBarExpanded = false
-                                },
-                            ) {
-                                Icon(Icons.Rounded.Clear, contentDescription = "Clear")
-                            }
-                        } else {
-                            IconButton(
-                                onClick = {
-                                    val text = runCatching { clipboardManager.getText()?.text }.getOrNull()
-                                    viewModel.onPasteUrl(text)
-                                },
-                            ) {
-                                Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste URL")
-                            }
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Close search",
+                                tint = MaterialTheme.colorScheme.onBackground,
+                            )
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(28.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(
-                        onSearch = {
-                            focusManager.clearFocus()
-                            viewModel.submitSearchOrUrl()
-                        },
-                    ),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    ),
-                )
-            }
-        }
-
-        // Live YouTube Search Autocomplete Suggestions
-        if (searchBarExpanded && state.searchSuggestions.isNotEmpty() && state.metadata == null) {
-            item(key = "search_suggestions") {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 2.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 2.dp),
-                ) {
-                    Column {
-                        state.searchSuggestions.forEach { suggestion ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        focusManager.clearFocus()
-                                        viewModel.searchYouTube(suggestion)
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                        OutlinedTextField(
+                            value = state.urlInput,
+                            onValueChange = viewModel::onUrlChanged,
+                            modifier = Modifier.weight(1f).padding(end = 6.dp),
+                            placeholder = {
                                 Text(
-                                    text = suggestion,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    "Search videos, channels, playlists",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
+                                )
+                            },
+                            trailingIcon = {
+                                if (state.urlInput.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = {
+                                            viewModel.onClearUrl()
+                                        },
+                                    ) {
+                                        Icon(Icons.Rounded.Clear, contentDescription = "Clear")
+                                    }
+                                } else {
+                                    IconButton(
+                                        onClick = {
+                                            val text = runCatching { clipboardManager.getText()?.text }.getOrNull()
+                                            viewModel.onPasteUrl(text)
+                                        },
+                                    ) {
+                                        Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste URL")
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(28.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    focusManager.clearFocus()
+                                    viewModel.submitSearchOrUrl()
+                                },
+                            ),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = MaterialTheme.colorScheme.outline,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                            ),
+                        )
+                    }
+
+                    // Search Filter Pills: All (solid red) | Videos | Playlists | Channel
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("All", "Videos", "Playlists", "Channel").forEach { pill ->
+                            val selected = searchFilter == pill
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = if (selected) KoyPrimary else Color.Transparent,
+                                border = if (selected) null else BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.75f),
+                                ),
+                                modifier = Modifier.clickable {
+                                    searchFilter = pill
+                                    if (state.urlInput.isNotBlank()) {
+                                        val suffix = when (pill) {
+                                            "Playlists" -> " playlist"
+                                            "Channel" -> " channel"
+                                            else -> ""
+                                        }
+                                        viewModel.searchYouTube(state.urlInput.trim() + suffix)
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    text = pill,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp),
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Neon PlayTube-style logo badge
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(Color(0xFF101014), CircleShape)
+                            .border(
+                                width = 1.5.dp,
+                                brush = Brush.linearGradient(
+                                    listOf(Color(0xFFFF2E63), Color(0xFF6C63FF), Color(0xFF00D2FF)),
+                                ),
+                                shape = CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "KoyTube",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { searchBarExpanded = true }) {
+                        Icon(Icons.Rounded.Search, contentDescription = "Search or paste URL")
+                    }
+                    IconButton(onClick = onImportMediaClick) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = "Import media")
+                    }
+                    IconButton(onClick = onOpenBrowser) {
+                        Icon(Icons.Rounded.Language, contentDescription = "Koy Browser")
+                    }
+                    IconButton(onClick = onOpenYouTubeAccount) {
+                        Icon(Icons.Outlined.Notifications, contentDescription = "YouTube Account")
+                    }
+                }
+            }
+        }
+
+        // Live Real-Time YouTube Search Suggestions (Screenshots #1 & #5)
+        if ((searchBarExpanded || state.urlInput.isNotBlank()) && state.searchSuggestions.isNotEmpty() && state.metadata == null) {
+            item(key = "search_suggestions") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background),
+                ) {
+                    state.searchSuggestions.forEach { suggestion ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    focusManager.clearFocus()
+                                    viewModel.searchYouTube(suggestion)
+                                    searchBarExpanded = false
+                                }
+                                .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = if (state.urlInput.isBlank()) Icons.Rounded.History else Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Text(
+                                text = suggestion,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = { viewModel.onUrlChanged(suggestion) },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.NorthEast,
+                                    contentDescription = "Fill suggestion",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
@@ -339,9 +423,9 @@ fun HomeScreen(
                     Card(
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            containerColor = KoyPrimary.copy(alpha = 0.12f),
                         ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                        border = BorderStroke(1.dp, KoyPrimary.copy(alpha = 0.35f)),
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     ) {
                         Row(
@@ -350,10 +434,10 @@ fun HomeScreen(
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Rounded.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Link, contentDescription = null, tint = KoyPrimary, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Link in clipboard", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                Text("Link in clipboard", style = MaterialTheme.typography.labelMedium, color = KoyPrimary)
                                 Text(detectedUrl, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             TextButton(onClick = { viewModel.onDismissClipboardBanner() }) { Text("Ignore") }
@@ -362,46 +446,57 @@ fun HomeScreen(
                                     viewModel.onAcceptClipboardUrl()
                                     viewModel.analyzeUrl()
                                 },
-                            ) { Text("Open", fontWeight = FontWeight.Bold) }
+                            ) { Text("Open", fontWeight = FontWeight.Bold, color = KoyPrimary) }
                         }
                     }
                 }
             }
         }
 
-        // Sleek YouTube-style Category Pill Strip
-        item(key = "category_strip") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                HomeViewModel.FEED_CATEGORIES.forEach { cat ->
-                    val selected = state.activeSearchQuery.isBlank() && state.selectedCategory == cat && state.metadata == null
-                    FilterChip(
-                        selected = selected,
-                        onClick = {
-                            focusManager.clearFocus()
-                            viewModel.loadCategoryFeed(cat)
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        label = {
-                            Text(
-                                text = cat,
-                                maxLines = 1,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.onBackground,
-                            selectedLabelColor = MaterialTheme.colorScheme.background,
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                            labelColor = MaterialTheme.colorScheme.onBackground,
-                        ),
-                        border = null,
-                    )
+        // PlayTube Red-Underlined Category Tab Strip (Screenshot #2)
+        if (!searchBarExpanded && state.metadata == null) {
+            item(key = "category_strip") {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        HomeViewModel.FEED_CATEGORIES.forEach { cat ->
+                            val selected = state.activeSearchQuery.isBlank() && state.selectedCategory == cat
+                            Column(
+                                modifier = Modifier
+                                    .clickable {
+                                        focusManager.clearFocus()
+                                        viewModel.loadCategoryFeed(cat)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = if (cat == "Trending") "All" else cat,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onBackground
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .width(if (selected) 28.dp else 0.dp)
+                                        .height(2.5.dp)
+                                        .background(if (selected) KoyPrimary else Color.Transparent, RoundedCornerShape(2.dp)),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
             }
         }
