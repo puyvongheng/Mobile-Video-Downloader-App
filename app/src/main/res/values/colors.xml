@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="koy_primary">#2D9BD9</color>
+    <color name="koy_secondary">#253982</color>
+    <color name="koy_dark_bg">#141414</color>
+    <color name="koy_light_bg">#F7F9FC</color>
+    <color name="ic_launcher_bg">#1A2858</color>
+</resources>

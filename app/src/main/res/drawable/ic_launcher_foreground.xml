@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer accent ring -->
+    <path
+        android:fillColor="#2D9BD9"
+        android:fillAlpha="0.22"
+        android:pathData="M54,22a32,32 0,1 0,0 64a32,32 0,1 0,0 -64z" />
+    <!-- Download arrow shaft -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M49,33h10v24h10l-15,17 -15,-17h10z" />
+    <!-- Bottom tray -->
+    <path
+        android:fillColor="#2D9BD9"
+        android:pathData="M34,74h40v6h-40z" />
+</vector>
