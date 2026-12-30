@@ -12,9 +12,11 @@ import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,15 +42,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.DataSaverOn
 import androidx.compose.material.icons.rounded.Download
@@ -63,6 +67,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightlightRound
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -100,6 +105,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
@@ -129,6 +135,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.koy.videodownloader.domain.model.AppSettings
 import com.koy.videodownloader.domain.model.StreamQualityPreference
 import com.koy.videodownloader.domain.model.VideoComment
@@ -138,6 +145,7 @@ import com.koy.videodownloader.ui.components.YouTubeVideoFeedCard
 import com.koy.videodownloader.ui.theme.KoyPrimary
 import com.koy.videodownloader.ui.theme.KoySecondary
 import com.koy.videodownloader.utils.BrowserCookieSync
+import com.koy.videodownloader.utils.ChannelAvatarResolver
 import com.koy.videodownloader.utils.FileOpener
 import com.koy.videodownloader.utils.Formatters
 import com.koy.videodownloader.utils.YouTubeUrlHelper
@@ -165,11 +173,29 @@ fun WatchScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     var dragOffsetY by remember { mutableStateOf(0f) }
+    var isDraggingDown by remember { mutableStateOf(false) }
+    var isMinimizing by remember { mutableStateOf(false) }
     val animatedDragY by animateFloatAsState(
-        targetValue = dragOffsetY,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (isMinimizing) 720f else dragOffsetY,
+        animationSpec = spring(
+            dampingRatio = 0.86f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
         label = "watch_drag_minimize",
     )
+    val effectiveDragY = if (isDraggingDown && !isMinimizing) dragOffsetY else animatedDragY
+    LaunchedEffect(isMinimizing) {
+        if (isMinimizing) {
+            delay(175L)
+            onBack()
+        }
+    }
+    val triggerSmoothMinimize: () -> Unit = {
+        if (!isMinimizing) {
+            isDraggingDown = false
+            isMinimizing = true
+        }
+    }
 
     DisposableEffect(lifecycleOwner, playerViewRef) {
         val observer = LifecycleEventObserver { _, event ->
@@ -302,22 +328,32 @@ fun WatchScreen(
     }
 
     DisposableEffect(state.isFullscreen) {
-        activity?.requestedOrientation = if (state.isFullscreen) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val window = activity?.window
+        val insetsController = window?.let {
+            androidx.core.view.WindowCompat.getInsetsController(it, it.decorView)
+        }
+        if (state.isFullscreen) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            insetsController?.systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            insetsController?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
         } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            insetsController?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
         }
         onDispose {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            insetsController?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
         }
     }
 
+    val latestInPipMode by rememberUpdatedState(isInPipMode)
     DisposableEffect(Unit) {
         onSetPipEligible(true)
         viewModel.playerController.setVideoSurfaceVisible(true)
         onDispose {
             onSetPipEligible(false)
-            if (!isInPipMode) {
+            if (!latestInPipMode) {
                 viewModel.playerController.setVideoSurfaceVisible(false)
             }
             viewModel.onScreenDisposed()
@@ -359,9 +395,9 @@ fun WatchScreen(
 
     BackHandler {
         if (state.isFullscreen) {
-            viewModel.toggleFullscreen()
+            viewModel.setFullscreen(false)
         } else {
-            onBack()
+            triggerSmoothMinimize()
         }
     }
 
@@ -385,13 +421,32 @@ fun WatchScreen(
             YouTubeOfficialPlayerView(
                 videoId = youtubeVideoId,
                 startSeconds = (state.resumePositionMs / 1000L).toInt(),
+                isFullscreen = state.isFullscreen,
+                isInPipMode = isInPipMode,
+                onCustomFullscreenChanged = { fs -> viewModel.setFullscreen(fs) },
                 onBack = {
-                    if (state.isFullscreen) viewModel.toggleFullscreen() else onBack()
+                    if (state.isFullscreen) viewModel.setFullscreen(false) else triggerSmoothMinimize()
+                },
+                onDragDelta = { deltaY ->
+                    if (!state.isFullscreen && !isInPipMode && !isMinimizing) {
+                        isDraggingDown = true
+                        dragOffsetY = (dragOffsetY + deltaY).coerceAtLeast(0f)
+                    }
+                },
+                onDragEnd = {
+                    if (!isMinimizing) {
+                        isDraggingDown = false
+                        if (dragOffsetY > 150f) {
+                            triggerSmoothMinimize()
+                        } else {
+                            dragOffsetY = 0f
+                        }
+                    }
                 },
                 onSwitchToExoPlayer = {
                     forceExoPlayerForUrl = true
                     viewModel.startCurrentVideoInExoPlayer()
-                    onShowMessage("Switched to Koy ExoPlayer for this video.")
+                    onShowMessage("Switched to Koy ExoPlayer (supports screen-off play & Data Saver).")
                 },
                 modifier = boxModifier.clipToBounds(),
             )
@@ -491,6 +546,7 @@ fun WatchScreen(
                                                 dy > dx * 1.4f
                                             ) {
                                                 draggingDown = true
+                                                isDraggingDown = true
                                                 dragOffsetY = dy.coerceAtLeast(0f)
                                                 true
                                             } else {
@@ -505,10 +561,12 @@ fun WatchScreen(
                                                 true
                                             } else if (draggingDown) {
                                                 draggingDown = false
-                                                val shouldMinimize = dragOffsetY > 180f
-                                                dragOffsetY = 0f
+                                                isDraggingDown = false
+                                                val shouldMinimize = dragOffsetY > 150f
                                                 if (shouldMinimize) {
-                                                    onBack()
+                                                    triggerSmoothMinimize()
+                                                } else {
+                                                    dragOffsetY = 0f
                                                 }
                                                 true
                                             } else if (event.actionMasked == MotionEvent.ACTION_UP) {
@@ -639,14 +697,16 @@ fun WatchScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 IconButton(
-                                    onClick = { if (state.isFullscreen) viewModel.toggleFullscreen() else onBack() },
-                                    modifier = Modifier.size(36.dp),
+                                    onClick = {
+                                        if (state.isFullscreen) viewModel.setFullscreen(false) else triggerSmoothMinimize()
+                                    },
+                                    modifier = Modifier.size(38.dp),
                                 ) {
                                     Icon(
-                                        Icons.AutoMirrored.Rounded.ArrowBack,
-                                        contentDescription = "Back",
+                                        Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = "Minimize",
                                         tint = Color.White,
-                                        modifier = Modifier.size(22.dp),
+                                        modifier = Modifier.size(28.dp),
                                     )
                                 }
 
@@ -1168,11 +1228,6 @@ fun WatchScreen(
         }
     }
 
-    if (state.isFullscreen || isInPipMode) {
-        playerBox(Modifier.fillMaxSize())
-        return
-    }
-
     val listState = rememberLazyListState()
     val shouldLoadMoreRelated by remember {
         derivedStateOf {
@@ -1187,32 +1242,39 @@ fun WatchScreen(
         }
     }
 
-    val dragProgress = (animatedDragY / 420f).coerceIn(0f, 1f)
+    val isExpandedPlayer = state.isFullscreen || isInPipMode
+    val dragProgress = if (isExpandedPlayer) 0f else (effectiveDragY / 420f).coerceIn(0f, 1f)
     Column(modifier = Modifier.fillMaxSize()) {
         playerBox(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(if (useOfficialYouTubePlayer) 16f / 10.6f else 16f / 9f)
-                .graphicsLayer {
-                    transformOrigin = TransformOrigin(1f, 0.5f)
-                    translationY = animatedDragY
-                    translationX = -dragProgress * 18f
-                    val scale = 1f - (dragProgress * 0.44f)
-                    scaleX = scale
-                    scaleY = scale
-                    shape = RoundedCornerShape((dragProgress * 16f).dp)
-                    clip = dragProgress > 0.01f
-                    shadowElevation = dragProgress * 16f
-                },
+            if (isExpandedPlayer) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(if (useOfficialYouTubePlayer) 16f / 10.6f else 16f / 9f)
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(1f, 0.5f)
+                        translationY = effectiveDragY
+                        translationX = -dragProgress * 18f
+                        val scale = 1f - (dragProgress * 0.44f)
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = (1f - dragProgress * 0.25f).coerceIn(0.65f, 1f)
+                        shape = RoundedCornerShape((dragProgress * 16f).dp)
+                        clip = dragProgress > 0.01f
+                        shadowElevation = dragProgress * 16f
+                    }
+            },
         )
 
-        LazyColumn(
+        if (!isExpandedPlayer) {
+            LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     alpha = (1f - dragProgress * 1.45f).coerceIn(0f, 1f)
-                    translationY = animatedDragY * 0.35f
+                    translationY = effectiveDragY * 0.35f
                 },
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1257,55 +1319,195 @@ fun WatchScreen(
             val currentMeta = state.metadata
             val currentLocal = state.localEntity
 
-            // Official YouTube-style flat Channel row + white pill button
+            // Official YouTube-style Channel row with real avatar, subscriber count, Subscribe + Notification Bell
             if (currentMeta != null && currentMeta.uploader.isNotBlank()) {
+                var resolvedWatchAvatar by remember(currentMeta.channelUrl, state.channelAvatarUrl) {
+                    mutableStateOf(
+                        state.channelAvatarUrl.takeIf { it.startsWith("http") }
+                            ?: currentMeta.channelAvatarUrl.takeIf { it.startsWith("http") }
+                            ?: ChannelAvatarResolver.getCached(currentMeta.channelUrl).orEmpty(),
+                    )
+                }
+                LaunchedEffect(currentMeta.channelUrl, state.channelAvatarUrl) {
+                    if (state.channelAvatarUrl.startsWith("http")) {
+                        resolvedWatchAvatar = state.channelAvatarUrl
+                    } else if (resolvedWatchAvatar.isBlank() && currentMeta.channelUrl.startsWith("http")) {
+                        val fetched = ChannelAvatarResolver.resolveAvatar(currentMeta.channelUrl)
+                        if (fetched.isNotBlank()) resolvedWatchAvatar = fetched
+                    }
+                }
+
+                val subBg by animateColorAsState(
+                    targetValue = if (state.isChannelSubscribed) {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onBackground
+                    },
+                    label = "watch_sub_bg",
+                )
+                val subFg by animateColorAsState(
+                    targetValue = if (state.isChannelSubscribed) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.background
+                    },
+                    label = "watch_sub_fg",
+                )
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(enabled = currentMeta.channelUrl.isNotBlank()) {
-                            onOpenChannel(currentMeta.channelUrl)
-                        }
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(KoyPrimary, KoySecondary))),
-                        contentAlignment = Alignment.Center,
+                            .weight(1f)
+                            .clickable(enabled = currentMeta.channelUrl.isNotBlank()) {
+                                onOpenChannel(currentMeta.channelUrl)
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = currentMeta.uploader.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "C",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = currentMeta.uploader,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (currentMeta.channelUrl.isNotBlank()) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.clickable { onOpenChannel(currentMeta.channelUrl) },
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(KoyPrimary, KoySecondary))),
+                            contentAlignment = Alignment.Center,
                         ) {
+                            if (resolvedWatchAvatar.startsWith("http")) {
+                                val avatarReq = remember(resolvedWatchAvatar) {
+                                    ImageRequest.Builder(context)
+                                        .data(resolvedWatchAvatar)
+                                        .size(120, 120)
+                                        .crossfade(false)
+                                        .build()
+                                }
+                                AsyncImage(
+                                    model = avatarReq,
+                                    contentDescription = currentMeta.uploader,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Text(
+                                    text = currentMeta.uploader.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "C",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Channel",
+                                text = currentMeta.uploader,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val subCountLabel = Formatters.formatCount(state.channelSubscriberCount)
+                            if (subCountLabel.isNotBlank()) {
+                                Text(
+                                    text = "$subCountLabel subscribers",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = subBg,
+                        border = if (state.isChannelSubscribed) {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                        } else null,
+                        modifier = Modifier.clickable {
+                            val nowSubscribed = viewModel.toggleChannelSubscription()
+                            onShowMessage(
+                                if (nowSubscribed) "Subscribed to ${currentMeta.uploader}"
+                                else "Unsubscribed from ${currentMeta.uploader}",
+                            )
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (state.isChannelSubscribed) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = subFg,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                            Text(
+                                text = if (state.isChannelSubscribed) "Subscribed" else "Subscribe",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.background,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                color = subFg,
+                                maxLines = 1,
                             )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = state.isChannelSubscribed) {
+                        val bellBg by animateColorAsState(
+                            targetValue = if (state.channelNotificationsEnabled) {
+                                KoyPrimary.copy(alpha = 0.14f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            label = "watch_bell_bg",
+                        )
+                        Row {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                shape = CircleShape,
+                                color = bellBg,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (state.channelNotificationsEnabled) {
+                                        KoyPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                                    },
+                                ),
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clickable {
+                                        val enabled = viewModel.toggleChannelNotifications()
+                                        onShowMessage(
+                                            if (enabled) "Notifications ON for ${currentMeta.uploader}"
+                                            else "Notifications muted for ${currentMeta.uploader}",
+                                        )
+                                    },
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (state.channelNotificationsEnabled) {
+                                            Icons.Rounded.NotificationsActive
+                                        } else {
+                                            Icons.Outlined.Notifications
+                                        },
+                                        contentDescription = if (state.channelNotificationsEnabled) "Notifications On" else "Notifications Off",
+                                        tint = if (state.channelNotificationsEnabled) {
+                                            KoyPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2201,6 +2403,7 @@ fun WatchScreen(
             item(key = "watch_bottom_spacer") {
                 Spacer(modifier = Modifier.height(16.dp))
             }
+        }
         }
     }
 }

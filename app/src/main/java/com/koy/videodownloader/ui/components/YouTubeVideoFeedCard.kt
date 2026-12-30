@@ -34,7 +34,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +58,7 @@ import coil.request.ImageRequest
 import com.koy.videodownloader.domain.model.YouTubeFeedItem
 import com.koy.videodownloader.ui.theme.KoyPrimary
 import com.koy.videodownloader.ui.theme.KoySecondary
+import com.koy.videodownloader.utils.ChannelAvatarResolver
 import com.koy.videodownloader.utils.Formatters
 
 private val YouTubeRed = Color(0xFFFF0033)
@@ -230,6 +235,21 @@ fun YouTubeVideoFeedCard(
             verticalAlignment = Alignment.Top,
         ) {
             val initial = item.channelName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
+            var resolvedAvatarUrl by remember(item.channelUrl, item.channelAvatarUrl) {
+                mutableStateOf(
+                    item.channelAvatarUrl.takeIf { it.startsWith("http") }
+                        ?: ChannelAvatarResolver.getCached(item.channelUrl).orEmpty(),
+                )
+            }
+            LaunchedEffect(item.channelUrl, item.channelAvatarUrl) {
+                if (resolvedAvatarUrl.isBlank() && item.channelUrl.startsWith("http")) {
+                    val fetched = ChannelAvatarResolver.resolveAvatar(item.channelUrl)
+                    if (fetched.isNotBlank()) {
+                        resolvedAvatarUrl = fetched
+                    }
+                }
+            }
+            val context = LocalContext.current
             Box(
                 modifier = Modifier
                     .size(38.dp)
@@ -242,9 +262,16 @@ fun YouTubeVideoFeedCard(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                if (item.channelAvatarUrl.startsWith("http")) {
+                if (resolvedAvatarUrl.startsWith("http")) {
+                    val avatarReq = remember(resolvedAvatarUrl) {
+                        ImageRequest.Builder(context)
+                            .data(resolvedAvatarUrl)
+                            .size(120, 120)
+                            .crossfade(false)
+                            .build()
+                    }
                     AsyncImage(
-                        model = item.channelAvatarUrl,
+                        model = avatarReq,
                         contentDescription = item.channelName,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),

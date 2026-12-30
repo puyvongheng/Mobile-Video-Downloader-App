@@ -35,6 +35,12 @@ class DownloadRepository(private val dao: DownloadDao) {
     suspend fun findActiveDuplicate(url: String, formatId: String, ext: String, quality: String): DownloadEntity? =
         dao.findActiveDuplicate(url, formatId, ext, quality)
 
+    suspend fun findExistingDuplicate(url: String, ext: String, quality: String): DownloadEntity? =
+        dao.findExistingDuplicate(url, ext, quality)
+
+    suspend fun findCompletedByTitle(title: String, ext: String, quality: String): DownloadEntity? =
+        dao.findCompletedByTitle(title, ext, quality)
+
     suspend fun upsert(entity: DownloadEntity) = dao.upsert(entity)
 
     suspend fun update(entity: DownloadEntity) = dao.update(entity)

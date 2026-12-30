@@ -9,6 +9,7 @@ import coil.memory.MemoryCache
 import com.koy.videodownloader.data.local.DownloadDatabase
 import com.koy.videodownloader.data.preferences.HomeFeedCache
 import com.koy.videodownloader.data.preferences.SettingsDataStore
+import com.koy.videodownloader.data.preferences.SubscriptionStore
 import com.koy.videodownloader.data.preferences.WatchHistoryStore
 import com.koy.videodownloader.data.repository.DownloadRepository
 import com.koy.videodownloader.engine.DownloadCoordinator
@@ -37,6 +38,7 @@ class AppContainer(context: Context) {
     val settingsDataStore = SettingsDataStore(appContext)
     val homeFeedCache = HomeFeedCache(appContext)
     val watchHistoryStore = WatchHistoryStore(appContext)
+    val subscriptionStore = SubscriptionStore(appContext)
     val networkMonitor = NetworkMonitor(appContext)
     val mediaStoreSaver = MediaStoreSaver(appContext)
     val notificationManager = DownloadNotificationManager(appContext)

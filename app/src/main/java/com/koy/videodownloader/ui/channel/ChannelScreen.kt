@@ -1,6 +1,9 @@
 package com.koy.videodownloader.ui.channel
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,8 +28,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,8 +75,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 
 /**
- * YouTube-style dark Channel page with centered avatar, subscriber count, pill buttons,
- * Home / Videos tabs, horizontal featured carousel, and infinite-scroll videos list.
+ * YouTube-style Channel page with cover banner, avatar, Subscribe + Notification bell buttons,
+ * subscriber count, pill actions, Home / Videos / Playlists tabs, and infinite-scroll list.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,6 +86,7 @@ fun ChannelScreen(
     onOpenVideo: (String) -> Unit,
     onQuickDownload: (String) -> Unit,
     onOpenInBrowser: (String) -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -135,33 +143,70 @@ fun ChannelScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 if (channel != null) {
-                    // Centered YouTube-style Channel Header
+                    // YouTube-style Channel Header with Cover Banner + Avatar + Subscribe & Bell
                     item(key = "channel_header") {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(bottom = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (channel.avatarUrl.startsWith("http")) {
-                                AsyncImage(
-                                    model = channel.avatarUrl,
-                                    contentDescription = channel.channelName,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(80.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(80.dp)
-                                        .clip(CircleShape)
-                                        .background(Brush.linearGradient(listOf(KoyPrimary, KoySecondary))),
-                                    contentAlignment = Alignment.Center,
-                                ) {
+                            // Cover / Banner Image with gradient fallback
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                                    .aspectRatio(16f / 5.2f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(
+                                                KoyPrimary.copy(alpha = 0.85f),
+                                                KoySecondary.copy(alpha = 0.65f),
+                                                MaterialTheme.colorScheme.surfaceVariant,
+                                            ),
+                                        ),
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (channel.bannerUrl.startsWith("http")) {
+                                    AsyncImage(
+                                        model = channel.bannerUrl,
+                                        contentDescription = "${channel.channelName} cover",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    Text(
+                                        text = channel.channelName,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 20.dp),
+                                    )
+                                }
+                            }
+
+                            // Overlapping Circular Channel Avatar
+                            Box(
+                                modifier = Modifier
+                                    .offset(y = (-34).dp)
+                                    .size(80.dp)
+                                    .clip(CircleShape)
+                                    .border(3.dp, MaterialTheme.colorScheme.background, CircleShape)
+                                    .background(Brush.linearGradient(listOf(KoyPrimary, KoySecondary))),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (channel.avatarUrl.startsWith("http")) {
+                                    AsyncImage(
+                                        model = channel.avatarUrl,
+                                        contentDescription = channel.channelName,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
                                     Text(
                                         text = channel.channelName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "C",
                                         style = MaterialTheme.typography.headlineMedium,
@@ -170,49 +215,154 @@ fun ChannelScreen(
                                     )
                                 }
                             }
-                            Text(
-                                text = channel.channelName,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-                            val subText = buildList {
-                                val subs = Formatters.formatCount(channel.subscriberCount)
-                                if (subs.isNotBlank()) add("$subs subscribers")
-                                add("${channel.items.size} videos loaded")
-                            }.joinToString(" · ")
-                            Text(
-                                text = subText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .offset(y = (-24).dp)
+                                    .padding(horizontal = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                FilledTonalButton(
-                                    onClick = { onOpenInBrowser(channel.channelUrl.ifBlank { state.channelUrl }) },
-                                    shape = RoundedCornerShape(24.dp),
-                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    ),
-                                    modifier = Modifier.weight(1f),
+                                Text(
+                                    text = channel.channelName,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val subText = buildList {
+                                    val subs = Formatters.formatCount(channel.subscriberCount)
+                                    if (subs.isNotBlank()) add("$subs subscribers")
+                                    add("${channel.items.size} videos loaded")
+                                }.joinToString(" · ")
+                                Text(
+                                    text = subText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+
+                                // Primary Subscribe / Subscribed + Notification Bell row
+                                val subBg by animateColorAsState(
+                                    targetValue = if (state.isSubscribed) MaterialTheme.colorScheme.surfaceVariant else KoyPrimary,
+                                    label = "ch_sub_bg",
+                                )
+                                val subFg by animateColorAsState(
+                                    targetValue = if (state.isSubscribed) MaterialTheme.colorScheme.onSurface else Color.White,
+                                    label = "ch_sub_fg",
+                                )
+                                Row(
+                                    modifier = Modifier.padding(top = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Open Channel")
+                                    Surface(
+                                        shape = RoundedCornerShape(24.dp),
+                                        color = subBg,
+                                        border = if (state.isSubscribed) {
+                                            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                                        } else null,
+                                        modifier = Modifier.clickable {
+                                            val nowSubscribed = viewModel.toggleSubscribe()
+                                            onShowMessage(
+                                                if (nowSubscribed) "Subscribed to ${channel.channelName}"
+                                                else "Unsubscribed from ${channel.channelName}",
+                                            )
+                                        },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            if (state.isSubscribed) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = subFg,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                            Text(
+                                                text = if (state.isSubscribed) "Subscribed" else "Subscribe",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = subFg,
+                                            )
+                                        }
+                                    }
+
+                                    if (state.isSubscribed) {
+                                        val bellBg by animateColorAsState(
+                                            targetValue = if (state.notificationsEnabled) {
+                                                KoyPrimary.copy(alpha = 0.14f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant
+                                            },
+                                            label = "ch_bell_bg",
+                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = bellBg,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (state.notificationsEnabled) KoyPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                            ),
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clickable {
+                                                    val enabled = viewModel.toggleNotifications()
+                                                    onShowMessage(
+                                                        if (enabled) "Notifications ON for ${channel.channelName}"
+                                                        else "Notifications muted for ${channel.channelName}",
+                                                    )
+                                                },
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = if (state.notificationsEnabled) {
+                                                        Icons.Rounded.NotificationsActive
+                                                    } else {
+                                                        Icons.Outlined.Notifications
+                                                    },
+                                                    contentDescription = if (state.notificationsEnabled) "Notifications On" else "Notifications Off",
+                                                    tint = if (state.notificationsEnabled) KoyPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
-                                FilledTonalButton(
-                                    onClick = { onQuickDownload(channel.channelUrl.ifBlank { state.channelUrl }) },
-                                    shape = RoundedCornerShape(24.dp),
-                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    ),
-                                    modifier = Modifier.weight(1f),
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Playlist DL")
+                                    FilledTonalButton(
+                                        onClick = { onOpenInBrowser(channel.channelUrl.ifBlank { state.channelUrl }) },
+                                        shape = RoundedCornerShape(24.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        ),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Open Channel")
+                                    }
+                                    FilledTonalButton(
+                                        onClick = { onQuickDownload(channel.channelUrl.ifBlank { state.channelUrl }) },
+                                        shape = RoundedCornerShape(24.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        ),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Playlist DL")
+                                    }
                                 }
                             }
                         }

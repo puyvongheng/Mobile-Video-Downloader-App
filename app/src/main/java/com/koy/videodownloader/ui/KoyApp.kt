@@ -2,6 +2,11 @@ package com.koy.videodownloader.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -217,11 +222,13 @@ fun KoyApp(
             networkMonitor = container.networkMonitor,
             cookieStore = container.cookieStore,
             watchHistoryStore = container.watchHistoryStore,
+            subscriptionStore = container.subscriptionStore,
         ),
     )
     val channelViewModel: ChannelViewModel = viewModel(
         factory = ChannelViewModel.Factory(
             pythonEngine = container.pythonEngine,
+            subscriptionStore = container.subscriptionStore,
         ),
     )
 
@@ -546,7 +553,21 @@ fun KoyApp(
                         onShowMessage = showMessage,
                     )
                 }
-                composable(WATCH_ROUTE) {
+                composable(
+                    route = WATCH_ROUTE,
+                    enterTransition = {
+                        slideInVertically(animationSpec = tween(260)) { it / 3 } + fadeIn(tween(220))
+                    },
+                    exitTransition = {
+                        slideOutVertically(animationSpec = tween(240)) { it / 2 } + fadeOut(tween(180))
+                    },
+                    popEnterTransition = {
+                        fadeIn(tween(180))
+                    },
+                    popExitTransition = {
+                        slideOutVertically(animationSpec = tween(240)) { it / 2 } + fadeOut(tween(180))
+                    },
+                ) {
                     WatchScreen(
                         viewModel = watchViewModel,
                         onBack = {
@@ -582,6 +603,7 @@ fun KoyApp(
                             browserStartUrl.value = url
                             navController.navigate(BROWSER_ROUTE) { launchSingleTop = true }
                         },
+                        onShowMessage = showMessage,
                     )
                 }
                 composable(BROWSER_ROUTE) {

@@ -1009,6 +1009,8 @@ def analyze_url(
             "websiteName": str(platform),
             "uploader": str(info.get("uploader") or info.get("channel") or ""),
             "channelUrl": str(info.get("channel_url") or info.get("uploader_url") or ""),
+            "channelAvatarUrl": str(info.get("channel_thumbnail") or ""),
+            "channelSubscriberCount": int(info.get("channel_follower_count") or 0),
             "viewCount": max(0, int(info.get("view_count") or 0)),
             "likeCount": max(0, int(info.get("like_count") or 0)),
             "commentCount": max(0, int(info.get("comment_count") or 0)),
@@ -1251,6 +1253,37 @@ def _pick_channel_avatar(info: Dict[str, Any]) -> str:
         elif not best_any:
             best_any = url
     return best_square or best_any or _pick_thumbnail(info)
+
+
+def _pick_channel_banner(info: Dict[str, Any]) -> str:
+    """Pick a wide YouTube channel cover/banner image URL, or empty string if none exists."""
+    thumbnails = info.get("thumbnails") or []
+    best_banner = ""
+    best_banner_w = 0
+    best_wide = ""
+    best_wide_w = 0
+    for item in thumbnails:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "").strip()
+        if not url.startswith("http"):
+            continue
+        tid = str(item.get("id") or "").lower()
+        w = int(item.get("width") or 0)
+        h = int(item.get("height") or 0)
+        if "banner" in tid:
+            # Prefer a reasonably sized banner (~1060-1707px) for fast mobile loading.
+            if w > best_banner_w and w <= 2120:
+                best_banner = url
+                best_banner_w = w
+            elif not best_banner:
+                best_banner = url
+                best_banner_w = w
+        elif w > 0 and h > 0 and (w / float(h)) >= 2.2:
+            if w > best_wide_w and w <= 2120:
+                best_wide = url
+                best_wide_w = w
+    return best_banner or best_wide
 
 
 def _build_feed_items(
@@ -1557,6 +1590,7 @@ def fetch_channel_videos(channel_url: str, max_results: int = 24, offset: int = 
         ).replace(" - Videos", "").strip()
         resolved_channel_url = str(info.get("channel_url") or info.get("uploader_url") or clean_url)
         avatar_url = _pick_channel_avatar(info)
+        banner_url = _pick_channel_banner(info)
         items = _build_feed_items(
             info.get("entries"),
             fallback_channel=channel_name,
@@ -1570,6 +1604,7 @@ def fetch_channel_videos(channel_url: str, max_results: int = 24, offset: int = 
                 "channelName": channel_name,
                 "channelUrl": resolved_channel_url,
                 "avatarUrl": avatar_url,
+                "bannerUrl": banner_url,
                 "subscriberCount": int(info.get("channel_follower_count") or 0),
                 "items": items,
                 "hasMore": len(items) >= max(1, count // 2),
@@ -1584,6 +1619,7 @@ def fetch_channel_videos(channel_url: str, max_results: int = 24, offset: int = 
                 "channelName": "",
                 "channelUrl": str(channel_url or ""),
                 "avatarUrl": "",
+                "bannerUrl": "",
                 "subscriberCount": 0,
                 "items": [],
                 "hasMore": False,

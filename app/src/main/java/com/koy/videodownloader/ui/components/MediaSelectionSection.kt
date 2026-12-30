@@ -1,6 +1,16 @@
 package com.koy.videodownloader.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +25,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -312,35 +323,60 @@ private fun LargeModeSelectorRow(
     audioCount: Int,
     onModeSelected: (DownloadMode) -> Unit,
 ) {
-    // PlayTube segmented capsule toggle: Video | Audio (Screenshots #9 & #10)
+    // PlayTube segmented capsule toggle with smooth sliding crimson pill indicator
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            SegmentedModePill(
-                title = "Video",
-                icon = Icons.Rounded.Videocam,
-                selected = selectedMode == DownloadMode.VIDEO,
-                enabled = videoCount > 0,
-                onClick = { onModeSelected(DownloadMode.VIDEO) },
-                modifier = Modifier.weight(1f),
+            val halfWidth = (maxWidth - 4.dp) / 2f
+            val targetOffset = if (selectedMode == DownloadMode.AUDIO) halfWidth + 4.dp else 0.dp
+            val indicatorOffset by animateDpAsState(
+                targetValue = targetOffset,
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                label = "seg_indicator_offset",
             )
-            SegmentedModePill(
-                title = "Audio",
-                icon = Icons.Rounded.MusicNote,
-                selected = selectedMode == DownloadMode.AUDIO,
-                enabled = audioCount > 0,
-                onClick = { onModeSelected(DownloadMode.AUDIO) },
-                modifier = Modifier.weight(1f),
+
+            // Sliding active pill behind labels
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(halfWidth)
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(KoyPrimary),
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                SegmentedModePill(
+                    title = "Video",
+                    icon = Icons.Rounded.Videocam,
+                    selected = selectedMode == DownloadMode.VIDEO,
+                    enabled = videoCount > 0,
+                    onClick = { onModeSelected(DownloadMode.VIDEO) },
+                    modifier = Modifier.weight(1f),
+                )
+                SegmentedModePill(
+                    title = "Audio",
+                    icon = Icons.Rounded.MusicNote,
+                    selected = selectedMode == DownloadMode.AUDIO,
+                    enabled = audioCount > 0,
+                    onClick = { onModeSelected(DownloadMode.AUDIO) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }
@@ -354,21 +390,32 @@ private fun SegmentedModePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) KoyPrimary else Color.Transparent,
-        label = "seg_mode_bg",
+    val iconCircleColor by animateColorAsState(
+        targetValue = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f),
+        animationSpec = tween(durationMillis = 220),
+        label = "seg_icon_circle",
     )
-    Surface(
+    val iconTint by animateColorAsState(
+        targetValue = if (selected) KoyPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(durationMillis = 220),
+        label = "seg_icon_tint",
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(durationMillis = 220),
+        label = "seg_text_color",
+    )
+    Box(
         modifier = modifier
+            .height(46.dp)
             .clip(RoundedCornerShape(24.dp))
             .clickable(enabled = enabled, onClick = onClick),
-        shape = RoundedCornerShape(24.dp),
-        color = bgColor,
+        contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -376,13 +423,13 @@ private fun SegmentedModePill(
                 modifier = Modifier
                     .size(26.dp)
                     .clip(CircleShape)
-                    .background(if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)),
+                    .background(iconCircleColor),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
-                    tint = if (selected) KoyPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = iconTint,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -391,7 +438,7 @@ private fun SegmentedModePill(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = textColor,
                 maxLines = 1,
             )
         }
@@ -407,36 +454,54 @@ private fun OneTapFormatGrid(
     onFormatTap: (MediaFormatOption) -> Unit,
     onDeleteDownload: ((String) -> Unit)? = null,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = "Tap any ${if (isAudioMode) "audio" else "video"} card to download · Tap green badge to remove",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    AnimatedContent(
+        targetState = isAudioMode,
+        transitionSpec = {
+            val dir = if (targetState) 1 else -1
+            (slideInHorizontally(tween(240)) { it / 6 * dir } + fadeIn(tween(200))) togetherWith
+                (slideOutHorizontally(tween(180)) { -it / 6 * dir } + fadeOut(tween(150)))
+        },
+        label = "format_grid_mode_transition",
+    ) { audioTab ->
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Tap any ${if (audioTab) "audio" else "video"} card to download · Tap green badge to remove",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
-        val rows = formats.chunked(2)
-        rows.forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                rowItems.forEach { fmt ->
-                    val matchingTask = existingDownloads.firstOrNull { task ->
-                        task.selectedFormatId == fmt.videoFormatId &&
-                            task.selectedFormat.equals(fmt.ext, ignoreCase = true) &&
-                            task.selectedQuality == fmt.quality
+            val rows = formats.chunked(2)
+            rows.forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    rowItems.forEach { fmt ->
+                        val matchingTask = existingDownloads
+                            .filter { task ->
+                                task.selectedFormat.equals(fmt.ext, ignoreCase = true) &&
+                                    task.selectedQuality == fmt.quality &&
+                                    (task.status == DownloadStatus.COMPLETED || task.status.isActive)
+                            }
+                            .sortedBy { if (it.status == DownloadStatus.COMPLETED) 0 else 1 }
+                            .firstOrNull()
+                            ?: existingDownloads.firstOrNull { task ->
+                                task.selectedFormatId == fmt.videoFormatId &&
+                                    task.selectedFormat.equals(fmt.ext, ignoreCase = true) &&
+                                    task.selectedQuality == fmt.quality
+                            }
+                        OneTapFormatCard(
+                            format = fmt,
+                            isEnqueuing = fmt.id in enqueuingFormatIds,
+                            task = matchingTask,
+                            onClick = { onFormatTap(fmt) },
+                            onDeleteDownload = onDeleteDownload,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
-                    OneTapFormatCard(
-                        format = fmt,
-                        isEnqueuing = fmt.id in enqueuingFormatIds,
-                        task = matchingTask,
-                        onClick = { onFormatTap(fmt) },
-                        onDeleteDownload = onDeleteDownload,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (rowItems.size == 1) {
-                    Spacer(modifier = Modifier.weight(1f))
+                    if (rowItems.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
                 }
             }
         }

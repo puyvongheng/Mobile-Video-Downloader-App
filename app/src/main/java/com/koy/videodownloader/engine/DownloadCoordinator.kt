@@ -77,14 +77,24 @@ class DownloadCoordinator(
         format: MediaFormatOption,
         subtitle: SubtitleOption? = null,
     ): Result<String> {
-        val duplicate = repository.findActiveDuplicate(
+        val duplicate = repository.findExistingDuplicate(
             url = metadata.url,
-            formatId = format.videoFormatId,
             ext = format.ext,
             quality = format.quality,
-        )
+        ) ?: metadata.title.trim().takeIf { it.length >= 4 }?.let { cleanTitle ->
+            repository.findCompletedByTitle(
+                title = cleanTitle,
+                ext = format.ext,
+                quality = format.quality,
+            )
+        }
         if (duplicate != null) {
-            return Result.failure(IllegalStateException("${format.label} is already downloading or queued."))
+            val msg = if (duplicate.status == DownloadStatus.COMPLETED) {
+                "Already downloaded (${format.label})."
+            } else {
+                "${format.label} is already downloading or queued."
+            }
+            return Result.failure(IllegalStateException(msg))
         }
 
         val taskId = UUID.randomUUID().toString()
@@ -155,12 +165,17 @@ class DownloadCoordinator(
         var skipped = 0
 
         for (entry in entries) {
-            val duplicate = repository.findActiveDuplicate(
+            val duplicate = repository.findExistingDuplicate(
                 url = entry.url,
-                formatId = AUTO_RESOLVE_FORMAT_ID,
                 ext = defaultExt,
                 quality = preferredQuality,
-            )
+            ) ?: entry.title.trim().takeIf { it.length >= 4 }?.let { cleanTitle ->
+                repository.findCompletedByTitle(
+                    title = cleanTitle,
+                    ext = defaultExt,
+                    quality = preferredQuality,
+                )
+            }
             if (duplicate != null) {
                 skipped++
                 continue

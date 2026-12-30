@@ -49,6 +49,21 @@ interface DownloadDao {
     )
     suspend fun findActiveDuplicate(url: String, formatId: String, ext: String, quality: String): DownloadEntity?
 
+    @Query(
+        "SELECT * FROM downloads WHERE url = :url " +
+            "AND LOWER(selectedFormat) = LOWER(:ext) AND selectedQuality = :quality " +
+            "AND status IN ('QUEUED', 'ANALYZING', 'DOWNLOADING', 'PAUSING', 'PAUSED', 'PROCESSING', 'COMPLETED') " +
+            "ORDER BY CASE status WHEN 'COMPLETED' THEN 0 ELSE 1 END, createdAt DESC LIMIT 1"
+    )
+    suspend fun findExistingDuplicate(url: String, ext: String, quality: String): DownloadEntity?
+
+    @Query(
+        "SELECT * FROM downloads WHERE LOWER(TRIM(title)) = LOWER(TRIM(:title)) " +
+            "AND LOWER(selectedFormat) = LOWER(:ext) AND selectedQuality = :quality " +
+            "AND status = 'COMPLETED' LIMIT 1"
+    )
+    suspend fun findCompletedByTitle(title: String, ext: String, quality: String): DownloadEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: DownloadEntity)
 

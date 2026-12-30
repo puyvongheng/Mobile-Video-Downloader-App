@@ -3,11 +3,16 @@ package com.koy.videodownloader.ui.manager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +37,8 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
@@ -254,48 +262,73 @@ fun DownloadManagerScreen(
             }
         }
 
-        // PlayTube 3-tab red-underlined bar: Download | Songs | Videos (Screenshot #8)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        // PlayTube 3-tab red-underlined bar with smooth sliding indicator: Download | Songs | Videos
+        val tabs = remember {
             listOf(
                 DownloadFilter.ALL to "Download",
                 DownloadFilter.AUDIO to "Songs",
                 DownloadFilter.VIDEOS to "Videos",
-            ).forEach { (filter, label) ->
-                val selected = state.filter == filter
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { viewModel.onFilterSelected(filter) }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+            )
+        }
+        val selectedTabIndex = tabs.indexOfFirst { it.first == state.filter }.coerceAtLeast(0)
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        ) {
+            val tabWidth = maxWidth / tabs.size
+            val indicatorWidth = 56.dp
+            val indicatorX by animateDpAsState(
+                targetValue = tabWidth * selectedTabIndex + (tabWidth - indicatorWidth) / 2f,
+                animationSpec = spring(
+                    dampingRatio = 0.8f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                label = "dl_tab_indicator_x",
+            )
+
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onBackground
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .width(if (selected) 56.dp else 0.dp)
-                            .height(2.5.dp)
-                            .background(
-                                if (selected) com.koy.videodownloader.ui.theme.KoyPrimary else Color.Transparent,
-                                RoundedCornerShape(2.dp),
-                            ),
-                    )
+                    tabs.forEach { (filter, label) ->
+                        val selected = state.filter == filter
+                        val textColor by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.onBackground
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            label = "dl_tab_text_color",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { viewModel.onFilterSelected(filter) }
+                                .padding(top = 8.dp, bottom = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = textColor,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
+                Box(
+                    modifier = Modifier
+                        .offset(x = indicatorX)
+                        .width(indicatorWidth)
+                        .height(2.5.dp)
+                        .background(
+                            com.koy.videodownloader.ui.theme.KoyPrimary,
+                            RoundedCornerShape(2.dp),
+                        ),
+                )
             }
         }
 
@@ -398,7 +431,7 @@ fun DownloadManagerScreen(
                                     modifier = Modifier
                                         .size(width = 86.dp, height = 60.dp)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color.Black),
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (thumb.isNotBlank()) {
@@ -407,6 +440,14 @@ fun DownloadManagerScreen(
                                             contentDescription = playlistTitle,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.matchParentSize(),
+                                        )
+                                    } else {
+                                        val isAudioGroup = groupTasks.all { it.isAudioOnly }
+                                        Icon(
+                                            imageVector = if (isAudioGroup) Icons.Rounded.MusicNote else Icons.Rounded.Folder,
+                                            contentDescription = playlistTitle,
+                                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(28.dp),
                                         )
                                     }
                                     Box(

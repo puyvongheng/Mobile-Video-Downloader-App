@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.koy.videodownloader.data.local.DownloadEntity
 import com.koy.videodownloader.data.preferences.SettingsDataStore
+import com.koy.videodownloader.data.preferences.SubscriptionStore
 import com.koy.videodownloader.data.preferences.WatchHistoryStore
 import com.koy.videodownloader.data.repository.DownloadRepository
 import com.koy.videodownloader.domain.model.DownloadMode
@@ -53,6 +54,11 @@ data class WatchUiState(
     val isFullscreen: Boolean = false,
     val isLiked: Boolean = false,
     val isDisliked: Boolean = false,
+    val channelAvatarUrl: String = "",
+    val channelBannerUrl: String = "",
+    val channelSubscriberCount: Long = 0L,
+    val isChannelSubscribed: Boolean = false,
+    val channelNotificationsEnabled: Boolean = false,
     val commentsExpanded: Boolean = false,
     val isLoadingComments: Boolean = false,
     val commentsError: String? = null,
@@ -81,6 +87,7 @@ class WatchViewModel(
     private val networkMonitor: NetworkMonitor,
     private val cookieStore: EncryptedCookieStore,
     private val watchHistoryStore: WatchHistoryStore? = null,
+    private val subscriptionStore: SubscriptionStore? = null,
 ) : ViewModel() {
 
     private val _baseState = MutableStateFlow(WatchUiState())
@@ -222,8 +229,29 @@ class WatchViewModel(
             if (url.isBlank()) flowOf(emptyList()) else repository.observeByUrl(url)
         },
         playerController.sessionState,
-    ) { base, downloads, session ->
-        base.copy(matchingDownloads = downloads, playerSession = session)
+        subscriptionStore?.subscriptionsFlow ?: flowOf(emptyList()),
+    ) { base, downloads, session, subs ->
+        val chUrl = base.metadata?.channelUrl.orEmpty()
+        val chName = base.metadata?.uploader.orEmpty()
+        val key = SubscriptionStore.normalizeKey(chUrl, chName)
+        val matchedSub = if (key != "name:") subs.firstOrNull { it.key == key } else null
+        base.copy(
+            matchingDownloads = downloads,
+            playerSession = session,
+            channelAvatarUrl = base.channelAvatarUrl.ifBlank {
+                base.metadata?.channelAvatarUrl.orEmpty().ifBlank { matchedSub?.avatarUrl.orEmpty() }
+            },
+            channelBannerUrl = base.channelBannerUrl.ifBlank {
+                base.metadata?.channelBannerUrl.orEmpty().ifBlank { matchedSub?.bannerUrl.orEmpty() }
+            },
+            channelSubscriberCount = if (base.channelSubscriberCount > 0L) {
+                base.channelSubscriberCount
+            } else {
+                base.metadata?.channelSubscriberCount?.takeIf { it > 0L } ?: (matchedSub?.subscriberCount ?: 0L)
+            },
+            isChannelSubscribed = matchedSub != null,
+            channelNotificationsEnabled = matchedSub?.notificationsEnabled == true,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -393,6 +421,20 @@ class WatchViewModel(
 
             if (meta.channelUrl.isNotBlank()) {
                 pythonEngine.fetchChannelVideos(meta.channelUrl, maxResults = 10, offset = 0).onSuccess { chResp ->
+                    _baseState.update {
+                        it.copy(
+                            channelAvatarUrl = chResp.avatarUrl.ifBlank { it.channelAvatarUrl },
+                            channelBannerUrl = chResp.bannerUrl.ifBlank { it.channelBannerUrl },
+                            channelSubscriberCount = if (chResp.subscriberCount > 0L) chResp.subscriberCount else it.channelSubscriberCount,
+                        )
+                    }
+                    subscriptionStore?.updateMetadata(
+                        channelUrl = chResp.channelUrl.ifBlank { meta.channelUrl },
+                        channelName = chResp.channelName.ifBlank { meta.uploader },
+                        avatarUrl = chResp.avatarUrl,
+                        bannerUrl = chResp.bannerUrl,
+                        subscriberCount = chResp.subscriberCount,
+                    )
                     channelOrSearchItems.addAll(chResp.items.filterNot { it.url in excludedUrls })
                     if (!hasMore) {
                         nextOff = chResp.nextOffset
@@ -587,6 +629,10 @@ class WatchViewModel(
         _baseState.update { it.copy(isFullscreen = !it.isFullscreen) }
     }
 
+    fun setFullscreen(fullscreen: Boolean) {
+        _baseState.update { it.copy(isFullscreen = fullscreen) }
+    }
+
     fun toggleLike() {
         _baseState.update {
             val next = !it.isLiked
@@ -599,6 +645,26 @@ class WatchViewModel(
             val next = !it.isDisliked
             it.copy(isDisliked = next, isLiked = if (next) false else it.isLiked)
         }
+    }
+
+    fun toggleChannelSubscription(): Boolean {
+        val current = _baseState.value
+        val meta = current.metadata ?: return false
+        val store = subscriptionStore ?: return false
+        val created = store.toggleSubscribe(
+            channelUrl = meta.channelUrl,
+            channelName = meta.uploader,
+            avatarUrl = current.channelAvatarUrl.ifBlank { meta.channelAvatarUrl },
+            bannerUrl = current.channelBannerUrl.ifBlank { meta.channelBannerUrl },
+            subscriberCount = if (current.channelSubscriberCount > 0L) current.channelSubscriberCount else meta.channelSubscriberCount,
+        )
+        return created != null
+    }
+
+    fun toggleChannelNotifications(): Boolean {
+        val meta = _baseState.value.metadata ?: return false
+        val store = subscriptionStore ?: return false
+        return store.toggleNotifications(meta.channelUrl, meta.uploader)
     }
 
     fun toggleComments() {
@@ -769,6 +835,7 @@ class WatchViewModel(
         private val networkMonitor: NetworkMonitor,
         private val cookieStore: EncryptedCookieStore,
         private val watchHistoryStore: WatchHistoryStore? = null,
+        private val subscriptionStore: SubscriptionStore? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -781,6 +848,7 @@ class WatchViewModel(
                 networkMonitor,
                 cookieStore,
                 watchHistoryStore,
+                subscriptionStore,
             ) as T
         }
     }

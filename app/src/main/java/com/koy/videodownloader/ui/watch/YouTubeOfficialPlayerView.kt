@@ -12,6 +12,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,14 +27,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,14 +41,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.koy.videodownloader.utils.YouTubeUrlHelper
 
 /**
@@ -56,98 +54,113 @@ import com.koy.videodownloader.utils.YouTubeUrlHelper
  * loadDataWithBaseURL with the app package ID origin ("https://<packageName>") and
  * strict-origin-when-cross-origin referrer policy to satisfy YouTube Error 153 requirements
  * while recording Watch History directly to the signed-in Google account.
+ *
+ * Fullscreen requests (onShowCustomView / onHideCustomView) notify the host so the container
+ * expands in-place to true landscape fullscreen WITHOUT recreating or reloading the WebView.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun YouTubeOfficialPlayerView(
     videoId: String,
     startSeconds: Int = 0,
+    isFullscreen: Boolean = false,
+    isInPipMode: Boolean = false,
+    onCustomFullscreenChanged: (Boolean) -> Unit = {},
     onBack: () -> Unit,
     onSwitchToExoPlayer: () -> Unit,
+    onDragDelta: (Float) -> Unit = {},
+    onDragEnd: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val appOrigin = remember(context) { "https://${context.packageName}" }
-    val embedHtml = remember(videoId, startSeconds, appOrigin) {
+    // Keep embedHtml stable for the same videoId so startSeconds / layout changes never reload the WebView!
+    val embedHtml = remember(videoId, appOrigin) {
         YouTubeUrlHelper.buildEmbedHtml(
             videoId = videoId,
             startSeconds = startSeconds,
             origin = appOrigin,
         )
     }
-    val cacheKey = remember(videoId, startSeconds, appOrigin) {
-        "$videoId|$startSeconds|$appOrigin"
+    val cacheKey = remember(videoId, appOrigin) {
+        "$videoId|$appOrigin"
     }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
     var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
-    DisposableEffect(lifecycleOwner, webViewRef) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_PAUSE -> webViewRef?.onPause()
-                Lifecycle.Event.ON_RESUME -> webViewRef?.onResume()
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
+    // If user backs out of fullscreen externally (e.g. Back button), close custom view cleanly.
+    androidx.compose.runtime.LaunchedEffect(isFullscreen) {
+        if (!isFullscreen && customFullscreenView != null) {
+            runCatching { customViewCallback?.onCustomViewHidden() }
+            customFullscreenView = null
+            customViewCallback = null
         }
     }
 
     Column(modifier = modifier.background(Color.Black)) {
-        // Slim top chrome strip placed OUTSIDE the iframe so player controls stay 100% unobstructed.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .background(Color(0xFF0A0A0C))
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.size(32.dp),
+        // Slim top chrome strip placed OUTSIDE the iframe; hidden in fullscreen / PiP.
+        // Includes V chevron minimize button and supports dragging downward smoothly.
+        if (!isFullscreen && !isInPipMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp)
+                    .background(Color(0xFF0A0A0C))
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragEnd = { onDragEnd() },
+                            onDragCancel = { onDragEnd() },
+                            onVerticalDrag = { _, dragAmount ->
+                                onDragDelta(dragAmount)
+                            },
+                        )
+                    }
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-
-            Surface(
-                color = Color(0xFF1E1E22),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.clickable(onClick = onSwitchToExoPlayer),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(34.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .background(Color(0xFF22C55E), CircleShape),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
                     Icon(
-                        imageVector = Icons.Rounded.Sync,
-                        contentDescription = null,
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Minimize player",
                         tint = Color.White,
-                        modifier = Modifier.size(12.dp),
+                        modifier = Modifier.size(26.dp),
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "YT Sync · Switch Player",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
+                }
+
+                Surface(
+                    color = Color(0xFF1E1E22),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.clickable(onClick = onSwitchToExoPlayer),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .background(Color(0xFF22C55E), CircleShape),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "YT Sync · Switch Player",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                 }
             }
         }
@@ -192,12 +205,14 @@ fun YouTubeOfficialPlayerView(
                                 if (view == null) return
                                 customFullscreenView = view
                                 customViewCallback = callback
+                                onCustomFullscreenChanged(true)
                             }
 
                             override fun onHideCustomView() {
                                 customFullscreenView = null
                                 customViewCallback?.onCustomViewHidden()
                                 customViewCallback = null
+                                onCustomFullscreenChanged(false)
                             }
                         }
 
@@ -227,7 +242,7 @@ fun YouTubeOfficialPlayerView(
                 },
             )
 
-            // Overlay fullscreen view if the user taps fullscreen inside the YouTube player.
+            // Fullscreen custom view rendered in the same expanded playerBox (no WebView reload!).
             customFullscreenView?.let { fsView ->
                 AndroidView(
                     modifier = Modifier
