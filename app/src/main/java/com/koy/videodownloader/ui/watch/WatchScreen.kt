@@ -314,8 +314,12 @@ fun WatchScreen(
 
     DisposableEffect(Unit) {
         onSetPipEligible(true)
+        viewModel.playerController.setVideoSurfaceVisible(true)
         onDispose {
             onSetPipEligible(false)
+            if (!isInPipMode) {
+                viewModel.playerController.setVideoSurfaceVisible(false)
+            }
             viewModel.onScreenDisposed()
         }
     }

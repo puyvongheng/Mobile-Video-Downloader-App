@@ -144,6 +144,9 @@ fun KoyApp(
     LaunchedEffect(settings.prebufferMode) {
         container.playerController.configurePrebufferMode(settings.prebufferMode)
     }
+    LaunchedEffect(settings.autoDropQualityInBackground) {
+        container.playerController.configureAutoBackgroundDataSaver(settings.autoDropQualityInBackground)
+    }
 
     val showMessage: (String) -> Unit = remember {
         { message ->

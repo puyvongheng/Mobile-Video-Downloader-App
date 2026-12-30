@@ -172,6 +172,10 @@ class SettingsViewModel(
         settingsDataStore.setSyncWatchHistoryWithYouTubePlayer(enabled)
     }
 
+    fun setAutoDropQualityInBackground(enabled: Boolean) = viewModelScope.launch {
+        settingsDataStore.setAutoDropQualityInBackground(enabled)
+    }
+
     fun clearTempFiles(onMessage: (String) -> Unit) = viewModelScope.launch {
         val freed = coordinator.clearTempFiles()
         tempSizeFlow.value = coordinator.getTempFilesSizeBytes()

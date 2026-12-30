@@ -62,6 +62,7 @@ data class PlayerSessionState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val isSpeedBoosting: Boolean = false,
+    val isBackgroundDataSaverActive: Boolean = false,
     val autoReloadCount: Int = 0,
     val errorMessage: String? = null,
 )
@@ -146,9 +147,116 @@ class KoyPlayerController(private val context: Context) {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var activePrebufferMode: PrebufferMode = PrebufferMode.MIN_1
     private var speedBeforeBoost: Float = 1.0f
+    private var autoBackgroundDataSaverEnabled: Boolean = true
+    private var isAppBackgrounded: Boolean = false
+    private var isWatchSurfaceVisible: Boolean = true
+    private var isInPipModeActive: Boolean = false
+    private var foregroundQualityLabel: String = "Auto"
+    private var foregroundVideoUrlOverride: String? = null
+    private var foregroundVideoRequiresMerge: Boolean? = null
+    private var foregroundSubtitle: SubtitleOption? = null
+    private var droppedToAudioOnlyForDataSaver: Boolean = false
 
     fun configurePrebufferMode(mode: PrebufferMode) {
         activePrebufferMode = mode
+    }
+
+    fun configureAutoBackgroundDataSaver(enabled: Boolean) {
+        autoBackgroundDataSaverEnabled = enabled
+        evaluateBackgroundDataSaver()
+    }
+
+    fun setAppBackgrounded(backgrounded: Boolean) {
+        if (isAppBackgrounded == backgrounded) return
+        isAppBackgrounded = backgrounded
+        evaluateBackgroundDataSaver()
+    }
+
+    fun setVideoSurfaceVisible(visible: Boolean) {
+        if (isWatchSurfaceVisible == visible) return
+        isWatchSurfaceVisible = visible
+        evaluateBackgroundDataSaver()
+    }
+
+    fun setInPipMode(inPip: Boolean) {
+        if (isInPipModeActive == inPip) return
+        isInPipModeActive = inPip
+        evaluateBackgroundDataSaver()
+    }
+
+    /**
+     * Automatically drops remote video quality to audio-only / 144p max when the user
+     * turns off the screen, leaves the app, or minimizes to the horizontal mini-player bar
+     * (unless watching in PiP), saving up to 90%+ mobile data. Seamlessly restores the
+     * user's original video quality the moment they return.
+     */
+    private fun evaluateBackgroundDataSaver() {
+        val player = _exoPlayer ?: return
+        val session = _sessionState.value
+        val shouldSave = autoBackgroundDataSaverEnabled &&
+            !isInPipModeActive &&
+            (isAppBackgrounded || !isWatchSurfaceVisible) &&
+            !session.isLocal &&
+            !session.isAudioOnly
+
+        if (shouldSave == session.isBackgroundDataSaverActive) return
+
+        runCatching {
+            val builder = player.trackSelectionParameters.buildUpon()
+            if (shouldSave) {
+                // Immediately disable video track decoding & cap adaptive streams to 144p / 150kbps.
+                builder
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                    .setMaxVideoSize(256, 144)
+                    .setMaxVideoBitrate(150_000)
+                player.trackSelectionParameters = builder.build()
+
+                // For single progressive MP4 streams (where track disabling alone may still fetch video bytes),
+                // seamlessly switch to audio-only when a dedicated audio stream exists.
+                val meta = lastRemoteMeta
+                if (meta != null &&
+                    meta.playbackAudioUrl.startsWith("http") &&
+                    meta.playbackAudioUrl != (foregroundVideoUrlOverride ?: meta.playbackVideoUrl) &&
+                    player.playWhenReady &&
+                    (foregroundVideoRequiresMerge == false)
+                ) {
+                    val pos = player.currentPosition.coerceAtLeast(0L)
+                    droppedToAudioOnlyForDataSaver = true
+                    val audioSource = buildMediaSource(
+                        meta.playbackAudioUrl,
+                        MediaMetadata.Builder().setTitle(meta.title).build(),
+                        userAgentOverride = meta.playbackUserAgent.ifBlank { null },
+                    )
+                    player.setMediaSource(audioSource, pos)
+                    player.prepare()
+                    player.playWhenReady = true
+                }
+            } else {
+                // Restore full video track constraints.
+                builder
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                    .clearVideoSizeConstraints()
+                    .setMaxVideoBitrate(Int.MAX_VALUE)
+                player.trackSelectionParameters = builder.build()
+
+                val meta = lastRemoteMeta
+                if (droppedToAudioOnlyForDataSaver && meta != null) {
+                    droppedToAudioOnlyForDataSaver = false
+                    val pos = player.currentPosition.coerceAtLeast(0L)
+                    playRemote(
+                        metadata = meta,
+                        videoUrlOverride = foregroundVideoUrlOverride,
+                        qualityLabel = foregroundQualityLabel,
+                        videoRequiresMerge = foregroundVideoRequiresMerge,
+                        subtitle = foregroundSubtitle,
+                        audioOnly = false,
+                        resumePositionMs = pos,
+                    )
+                    return
+                }
+            }
+        }
+        _sessionState.update { it.copy(isBackgroundDataSaverActive = shouldSave) }
     }
 
     fun setHoldSpeedBoost(active: Boolean) {
@@ -423,6 +531,11 @@ class KoyPlayerController(private val context: Context) {
     ) {
         stopFeedPreview()
         lastRemoteMeta = metadata
+        foregroundQualityLabel = qualityLabel
+        foregroundVideoUrlOverride = videoUrlOverride
+        foregroundVideoRequiresMerge = videoRequiresMerge
+        foregroundSubtitle = subtitle
+        droppedToAudioOnlyForDataSaver = false
         fallbackStepForCurrentItem = 0
         lastPlaybackErrorDetail = null
         val player = exoPlayer
@@ -559,7 +672,16 @@ class KoyPlayerController(private val context: Context) {
     fun playLocal(entity: DownloadEntity, resumePositionMs: Long = 0L) {
         stopFeedPreview()
         lastRemoteMeta = null
+        droppedToAudioOnlyForDataSaver = false
         fallbackStepForCurrentItem = 0
+        _exoPlayer?.let { p ->
+            p.trackSelectionParameters = p.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                .clearVideoSizeConstraints()
+                .setMaxVideoBitrate(Int.MAX_VALUE)
+                .build()
+        }
         val uri = when {
             entity.contentUri.isNotBlank() -> Uri.parse(entity.contentUri)
             entity.filePath.isNotBlank() -> Uri.fromFile(File(entity.filePath))
@@ -636,7 +758,7 @@ class KoyPlayerController(private val context: Context) {
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        val clamped = speed.coerceIn(0.5f, 2.5f)
+        val clamped = speed.coerceIn(0.25f, 2.5f)
         _exoPlayer?.setPlaybackSpeed(clamped)
         _sessionState.update { it.copy(playbackSpeed = clamped) }
     }
@@ -649,8 +771,18 @@ class KoyPlayerController(private val context: Context) {
     }
 
     fun stopAndClear() {
-        _exoPlayer?.stop()
-        _exoPlayer?.clearMediaItems()
+        droppedToAudioOnlyForDataSaver = false
+        lastRemoteMeta = null
+        _exoPlayer?.let { p ->
+            p.trackSelectionParameters = p.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                .clearVideoSizeConstraints()
+                .setMaxVideoBitrate(Int.MAX_VALUE)
+                .build()
+            p.stop()
+            p.clearMediaItems()
+        }
         _sessionState.value = PlayerSessionState(
             backgroundPlayEnabled = _sessionState.value.backgroundPlayEnabled,
             playbackSpeed = _sessionState.value.playbackSpeed,

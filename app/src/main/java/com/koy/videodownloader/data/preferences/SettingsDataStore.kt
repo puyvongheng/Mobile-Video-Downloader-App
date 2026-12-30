@@ -46,6 +46,7 @@ class SettingsDataStore(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val AUTO_MEDIA_SCAN = booleanPreferencesKey("auto_media_scan")
         val SYNC_WATCH_HISTORY_YT_PLAYER = booleanPreferencesKey("sync_watch_history_yt_player")
+        val AUTO_DROP_QUALITY_BG = booleanPreferencesKey("auto_drop_quality_bg")
     }
 
     val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -82,6 +83,7 @@ class SettingsDataStore(private val context: Context) {
             themeMode = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.DARK),
             autoMediaScan = prefs[Keys.AUTO_MEDIA_SCAN] ?: true,
             syncWatchHistoryWithYouTubePlayer = prefs[Keys.SYNC_WATCH_HISTORY_YT_PLAYER] ?: true,
+            autoDropQualityInBackground = prefs[Keys.AUTO_DROP_QUALITY_BG] ?: true,
         )
     }
 
@@ -178,5 +180,9 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setSyncWatchHistoryWithYouTubePlayer(enabled: Boolean) {
         context.settingsDataStore.edit { it[Keys.SYNC_WATCH_HISTORY_YT_PLAYER] = enabled }
+    }
+
+    suspend fun setAutoDropQualityInBackground(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.AUTO_DROP_QUALITY_BG] = enabled }
     }
 }

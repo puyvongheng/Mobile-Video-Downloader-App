@@ -643,7 +643,7 @@ fun YouScreen(
                         PlayTubeMenuRow(
                             icon = Icons.Rounded.Settings,
                             title = "Settings",
-                            trailingText = "v1.0.2",
+                            trailingText = "v1.0.3",
                             onClick = onOpenSettings,
                         )
                         PlayTubeMenuDivider()
@@ -756,7 +756,7 @@ fun YouScreen(
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
-                    text = "VERSION 1.0.2 · BUILD 3",
+                    text = "VERSION 1.0.3 · BUILD 4",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -71,9 +71,23 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as KoyApplication).container.playerController.setAppBackgrounded(false)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // When leaving the app or turning off the screen (unless in PiP), drop quality to save data.
+        if (!isInPipMode.value) {
+            (application as KoyApplication).container.playerController.setAppBackgrounded(true)
+        }
+    }
+
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPipMode.value = isInPictureInPictureMode
+        (application as KoyApplication).container.playerController.setInPipMode(isInPictureInPictureMode)
     }
 
     override fun onUserLeaveHint() {

@@ -351,6 +351,12 @@ fun SettingsScreen(
                 checked = settings.keepScreenOnWhilePlaying,
                 onCheckedChange = viewModel::setKeepScreenOnWhilePlaying,
             )
+            SwitchSettingRow(
+                title = "Auto Data Saver (Background / Screen Off)",
+                subtitle = "Automatically drops to lowest quality / audio-only when you leave the app, minimize, or turn off the screen to save internet",
+                checked = settings.autoDropQualityInBackground,
+                onCheckedChange = viewModel::setAutoDropQualityInBackground,
+            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             SwitchSettingRow(
                 title = "Start Videos in Audio-Only Mode",
