@@ -517,6 +517,13 @@ fun SettingsScreen(
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            SwitchSettingRow(
+                title = "Sync YouTube Watch History",
+                subtitle = "When signed in, plays YouTube videos using the official embedded player so YouTube records Watch History to your Google account across all devices.",
+                checked = settings.syncWatchHistoryWithYouTubePlayer,
+                onCheckedChange = viewModel::setSyncWatchHistoryWithYouTubePlayer,
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             listOf(
                 MediaSourceType.YOUTUBE,
                 MediaSourceType.FACEBOOK,

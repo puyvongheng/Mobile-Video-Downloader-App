@@ -61,6 +61,7 @@ data class WatchUiState(
     val relatedItems: List<YouTubeFeedItem> = emptyList(),
     val otherLocalDownloads: List<DownloadEntity> = emptyList(),
     val resumedAtLabel: String = "",
+    val resumePositionMs: Long = 0L,
     val relatedQuery: String = "",
     val relatedNextOffset: Int = 0,
     val hasMoreRelated: Boolean = true,
@@ -309,6 +310,12 @@ class WatchViewModel(
             val pref = if (onWifi) settings.wifiStreamQuality else settings.mobileStreamQuality
             val (chosenFormat, chosenLabel) = KoyPlayerController.selectStreamForPreference(meta, pref, onWifi)
             val resumeMs = watchHistoryStore?.getResumePositionMs(meta.url) ?: 0L
+            val youtubeVideoId = com.koy.videodownloader.utils.YouTubeUrlHelper.extractVideoId(meta.url)
+                ?: com.koy.videodownloader.utils.YouTubeUrlHelper.extractVideoId(url)
+            val willUseOfficialPlayer = settings.syncWatchHistoryWithYouTubePlayer &&
+                !initialAudioOnly &&
+                youtubeVideoId != null &&
+                com.koy.videodownloader.utils.BrowserCookieSync.hasYouTubeBrowserSession()
 
             _baseState.update {
                 it.copy(
@@ -319,18 +326,23 @@ class WatchViewModel(
                     activeStreamHeight = chosenFormat?.height,
                     commentsTotalCount = meta.commentCount,
                     resumedAtLabel = if (resumeMs > 0L) com.koy.videodownloader.utils.Formatters.formatDuration((resumeMs / 1000L).toInt()) else "",
+                    resumePositionMs = resumeMs,
                     audioOnlyPlayback = initialAudioOnly,
                     errorMessage = null,
                 )
             }
-            playerController.playRemote(
-                metadata = meta,
-                videoUrlOverride = chosenFormat?.streamUrl?.takeIf { it.startsWith("http") },
-                qualityLabel = chosenLabel,
-                videoRequiresMerge = chosenFormat?.requiresMerge ?: true,
-                audioOnly = initialAudioOnly,
-                resumePositionMs = resumeMs,
-            )
+            if (willUseOfficialPlayer) {
+                playerController.exoPlayer.pause()
+            } else {
+                playerController.playRemote(
+                    metadata = meta,
+                    videoUrlOverride = chosenFormat?.streamUrl?.takeIf { it.startsWith("http") },
+                    qualityLabel = chosenLabel,
+                    videoRequiresMerge = chosenFormat?.requiresMerge ?: true,
+                    audioOnly = initialAudioOnly,
+                    resumePositionMs = resumeMs,
+                )
+            }
 
             // Build diverse Up Next recommendations:
             // 1) When YouTube cookies are synced, pull personalized recommendations from the user's account feed.
@@ -526,6 +538,27 @@ class WatchViewModel(
                 isLocal = false,
                 positionMs = posMs,
                 durationMs = durMs,
+            )
+        }
+    }
+
+    fun startCurrentVideoInExoPlayer() {
+        val current = _baseState.value
+        val meta = current.metadata ?: return
+        if (current.localEntity != null) return
+        viewModelScope.launch {
+            val onWifi = networkMonitor.isOnWifiOrUnmetered()
+            val settings = settingsDataStore.getSnapshot()
+            val pref = if (onWifi) settings.wifiStreamQuality else settings.mobileStreamQuality
+            val (chosenFormat, chosenLabel) = KoyPlayerController.selectStreamForPreference(meta, pref, onWifi)
+            playerController.playRemote(
+                metadata = meta,
+                videoUrlOverride = chosenFormat?.streamUrl?.takeIf { it.startsWith("http") },
+                qualityLabel = chosenLabel,
+                videoRequiresMerge = chosenFormat?.requiresMerge ?: true,
+                subtitle = current.activeStreamSubtitle,
+                audioOnly = current.audioOnlyPlayback,
+                resumePositionMs = current.resumePositionMs,
             )
         }
     }

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.DataSaverOn
 import androidx.compose.material.icons.rounded.Download
@@ -59,11 +60,14 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightlightRound
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
@@ -133,8 +137,12 @@ import com.koy.videodownloader.ui.components.MediaSelectionSection
 import com.koy.videodownloader.ui.components.YouTubeVideoFeedCard
 import com.koy.videodownloader.ui.theme.KoyPrimary
 import com.koy.videodownloader.ui.theme.KoySecondary
+import com.koy.videodownloader.utils.BrowserCookieSync
 import com.koy.videodownloader.utils.FileOpener
 import com.koy.videodownloader.utils.Formatters
+import com.koy.videodownloader.utils.YouTubeUrlHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -184,6 +192,10 @@ fun WatchScreen(
     var qualityMenuOpen by remember { mutableStateOf(false) }
     var ccMenuOpen by remember { mutableStateOf(false) }
     var speedMenuOpen by remember { mutableStateOf(false) }
+    var overlayCcMenuOpen by remember { mutableStateOf(false) }
+    var overlaySpeedMenuOpen by remember { mutableStateOf(false) }
+    var overlayQualityMenuOpen by remember { mutableStateOf(false) }
+    var overlayMoreMenuOpen by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var videoPositionMs by remember { mutableStateOf(0L) }
     var videoDurationMs by remember { mutableStateOf(0L) }
@@ -193,6 +205,57 @@ fun WatchScreen(
     var sleepTimerMenuOpen by remember { mutableStateOf(false) }
     var sleepTimerMinutes by remember { mutableStateOf(0) }
     var isMuted by remember { mutableStateOf(false) }
+    var isLooping by remember { mutableStateOf(false) }
+    var seekFeedbackSide by remember { mutableStateOf(0) } // -1 left rewind, +1 right forward, 0 none
+    var seekFeedbackSeconds by remember { mutableStateOf(0) }
+    var seekFeedbackNonce by remember { mutableStateOf(0) }
+    var forceExoPlayerForUrl by remember(state.sourceUrl) { mutableStateOf(false) }
+    var isYouTubeSignedIn by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.sourceUrl, settings.syncWatchHistoryWithYouTubePlayer) {
+        isYouTubeSignedIn = withContext(Dispatchers.IO) {
+            BrowserCookieSync.hasYouTubeBrowserSession()
+        }
+    }
+
+    val youtubeVideoId = remember(state.metadata?.url, state.sourceUrl) {
+        YouTubeUrlHelper.extractVideoId(state.metadata?.url)
+            ?: YouTubeUrlHelper.extractVideoId(state.sourceUrl)
+    }
+    val useOfficialYouTubePlayer = settings.syncWatchHistoryWithYouTubePlayer &&
+        !forceExoPlayerForUrl &&
+        !state.audioOnlyPlayback &&
+        state.localEntity == null &&
+        isYouTubeSignedIn &&
+        youtubeVideoId != null
+
+    LaunchedEffect(useOfficialYouTubePlayer) {
+        if (useOfficialYouTubePlayer) {
+            viewModel.playerController.exoPlayer.pause()
+        }
+    }
+
+    // Clear double-tap seek indicator shortly after the last tap.
+    LaunchedEffect(seekFeedbackNonce) {
+        if (seekFeedbackNonce == 0) return@LaunchedEffect
+        delay(650L)
+        seekFeedbackSide = 0
+        seekFeedbackSeconds = 0
+    }
+
+    // Sync ExoPlayer loop mode when user toggles Loop.
+    LaunchedEffect(isLooping, state.sourceUrl) {
+        viewModel.playerController.exoPlayer.repeatMode = if (isLooping) {
+            androidx.media3.common.Player.REPEAT_MODE_ONE
+        } else {
+            androidx.media3.common.Player.REPEAT_MODE_OFF
+        }
+    }
+
+    // Sync mute indicator with actual ExoPlayer volume.
+    LaunchedEffect(state.sourceUrl) {
+        isMuted = viewModel.playerController.exoPlayer.volume == 0f
+    }
 
     // Real Sleep Timer: pauses ExoPlayer when countdown completes.
     LaunchedEffect(sleepTimerMinutes) {
@@ -204,7 +267,8 @@ fun WatchScreen(
     }
 
     // Poll ExoPlayer progress smoothly for both Video and Audio/MP3 unified controls.
-    LaunchedEffect(state.sourceUrl, state.audioOnlyPlayback) {
+    LaunchedEffect(state.sourceUrl, state.audioOnlyPlayback, useOfficialYouTubePlayer) {
+        if (useOfficialYouTubePlayer) return@LaunchedEffect
         val player = viewModel.playerController.exoPlayer
         while (true) {
             if (!isVideoSeeking) {
@@ -215,9 +279,23 @@ fun WatchScreen(
         }
     }
 
-    // Auto-hide YouTube overlay controls after 3.5s while playing video (always visible in Audio/MP3 mode).
-    LaunchedEffect(controlsVisible, state.audioOnlyPlayback, state.playerSession.isPlaying, isVideoSeeking, ccMenuOpen, playerSettingsMenuOpen, sleepTimerMenuOpen) {
-        if (!state.audioOnlyPlayback && controlsVisible && state.playerSession.isPlaying && !isVideoSeeking && !ccMenuOpen && !playerSettingsMenuOpen && !sleepTimerMenuOpen) {
+    val anyOverlayMenuOpen = overlayCcMenuOpen ||
+        overlaySpeedMenuOpen ||
+        overlayQualityMenuOpen ||
+        overlayMoreMenuOpen ||
+        playerSettingsMenuOpen ||
+        sleepTimerMenuOpen
+
+    // Show controls immediately when paused.
+    LaunchedEffect(state.playerSession.isPlaying) {
+        if (!state.playerSession.isPlaying) {
+            controlsVisible = true
+        }
+    }
+
+    // Auto-hide YouTube overlay controls after 3.5s while playing video (always visible in Audio/MP3 mode or when any menu is open).
+    LaunchedEffect(controlsVisible, state.audioOnlyPlayback, state.playerSession.isPlaying, isVideoSeeking, anyOverlayMenuOpen) {
+        if (!state.audioOnlyPlayback && controlsVisible && state.playerSession.isPlaying && !isVideoSeeking && !anyOverlayMenuOpen) {
             delay(3_500L)
             controlsVisible = false
         }
@@ -283,365 +361,383 @@ fun WatchScreen(
         }
     }
 
+    val ytRed = Color(0xFFFF0000)
+    val speedOptions = remember { listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f) }
+
+    val triggerDoubleTapSeek: (Int) -> Unit = { side ->
+        val player = viewModel.playerController.exoPlayer
+        val deltaMs = side * 10_000L
+        val dur = player.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+        val target = (player.currentPosition + deltaMs).coerceIn(0L, dur)
+        player.seekTo(target)
+        videoPositionMs = target
+        seekFeedbackSeconds = if (seekFeedbackSide == side) seekFeedbackSeconds + 10 else 10
+        seekFeedbackSide = side
+        seekFeedbackNonce += 1
+    }
+
     val playerBox: @Composable (Modifier) -> Unit = { boxModifier ->
-        Box(
-            modifier = boxModifier
-                .clipToBounds()
-                .background(Color.Black)
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onLongPress = {
-                            viewModel.playerController.setHoldSpeedBoost(true)
-                        },
-                        onPress = {
-                            tryAwaitRelease()
-                            viewModel.playerController.setHoldSpeedBoost(false)
-                        },
-                    )
+        if (useOfficialYouTubePlayer && youtubeVideoId != null) {
+            YouTubeOfficialPlayerView(
+                videoId = youtubeVideoId,
+                startSeconds = (state.resumePositionMs / 1000L).toInt(),
+                onBack = {
+                    if (state.isFullscreen) viewModel.toggleFullscreen() else onBack()
                 },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (state.audioOnlyPlayback) {
-                val thumb = state.localEntity?.thumbnailUrl ?: state.metadata?.thumbnailUrl.orEmpty()
-                val localUri = state.localEntity?.contentUri.orEmpty()
-                val localPath = state.localEntity?.filePath.orEmpty()
-                val thumbKey = localUri.ifBlank { localPath }
-                var localCover by remember(thumbKey) {
-                    mutableStateOf(LocalThumbnailHelper.getCached(thumbKey))
-                }
-                LaunchedEffect(thumb, thumbKey) {
-                    if (thumb.isBlank() && localCover == null && thumbKey.isNotBlank()) {
-                        localCover = LocalThumbnailHelper.loadThumbnail(
-                            context = context,
-                            contentUri = localUri,
-                            filePath = localPath,
-                            isAudioOnly = true,
+                onSwitchToExoPlayer = {
+                    forceExoPlayerForUrl = true
+                    viewModel.startCurrentVideoInExoPlayer()
+                    onShowMessage("Switched to Koy ExoPlayer for this video.")
+                },
+                modifier = boxModifier.clipToBounds(),
+            )
+        } else {
+            Box(
+                modifier = boxModifier
+                    .clipToBounds()
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (state.audioOnlyPlayback) {
+                    val thumb = state.localEntity?.thumbnailUrl ?: state.metadata?.thumbnailUrl.orEmpty()
+                    val localUri = state.localEntity?.contentUri.orEmpty()
+                    val localPath = state.localEntity?.filePath.orEmpty()
+                    val thumbKey = localUri.ifBlank { localPath }
+                    var localCover by remember(thumbKey) {
+                        mutableStateOf(LocalThumbnailHelper.getCached(thumbKey))
+                    }
+                    LaunchedEffect(thumb, thumbKey) {
+                        if (thumb.isBlank() && localCover == null && thumbKey.isNotBlank()) {
+                            localCover = LocalThumbnailHelper.loadThumbnail(
+                                context = context,
+                                contentUri = localUri,
+                                filePath = localPath,
+                                isAudioOnly = true,
+                            )
+                        }
+                    }
+                    when {
+                        thumb.isNotBlank() -> AsyncImage(
+                            model = thumb,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        localCover != null -> Image(
+                            bitmap = localCover!!.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        else -> Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.size(48.dp),
                         )
                     }
-                }
-                when {
-                    thumb.isNotBlank() -> AsyncImage(
-                        model = thumb,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    localCover != null -> Image(
-                        bitmap = localCover!!.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    else -> Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.7f),
-                        modifier = Modifier.size(48.dp),
-                    )
-                }
-            } else {
-                AndroidView(
-                    factory = { ctx ->
-                        val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
-                        val mainHandler = Handler(Looper.getMainLooper())
-                        var downX = 0f
-                        var downY = 0f
-                        var longPressTriggered = false
-                        var draggingDown = false
-                        val longPressRunnable = Runnable {
-                            longPressTriggered = true
-                            viewModel.playerController.setHoldSpeedBoost(true)
-                        }
-
-                        PlayerView(ctx).apply {
-                            layoutParams = FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                            )
-                            useController = false
-                            setShowSubtitleButton(false)
-                            player = viewModel.playerController.exoPlayer
-                            keepScreenOn = settings.keepScreenOnWhilePlaying && state.playerSession.isPlaying && !state.audioOnlyPlayback
-
-                            @SuppressLint("ClickableViewAccessibility")
-                            setOnTouchListener { _, event ->
-                                when (event.actionMasked) {
-                                    MotionEvent.ACTION_DOWN -> {
-                                        downX = event.rawX
-                                        downY = event.rawY
-                                        longPressTriggered = false
-                                        draggingDown = false
-                                        mainHandler.postDelayed(longPressRunnable, 380L)
-                                        true
-                                    }
-                                    MotionEvent.ACTION_MOVE -> {
-                                        val dx = kotlin.math.abs(event.rawX - downX)
-                                        val dy = event.rawY - downY
-                                        if (dx > touchSlop || kotlin.math.abs(dy) > touchSlop) {
-                                            mainHandler.removeCallbacks(longPressRunnable)
-                                        }
-                                        if (!longPressTriggered &&
-                                            !state.isFullscreen &&
-                                            !isInPipMode &&
-                                            dy > touchSlop * 2 &&
-                                            dy > dx * 1.4f
-                                        ) {
-                                            draggingDown = true
-                                            dragOffsetY = dy.coerceAtLeast(0f)
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    }
-                                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                                        mainHandler.removeCallbacks(longPressRunnable)
-                                        if (longPressTriggered) {
-                                            longPressTriggered = false
-                                            viewModel.playerController.setHoldSpeedBoost(false)
-                                            true
-                                        } else if (draggingDown) {
-                                            draggingDown = false
-                                            val shouldMinimize = dragOffsetY > 180f
-                                            dragOffsetY = 0f
-                                            if (shouldMinimize) {
-                                                onBack()
-                                            }
-                                            true
-                                        } else {
-                                            if (event.actionMasked == MotionEvent.ACTION_UP) {
-                                                controlsVisible = !controlsVisible
-                                            }
-                                            true
-                                        }
-                                    }
-                                    else -> false
-                                }
+                } else {
+                    AndroidView(
+                        factory = { ctx ->
+                            val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
+                            val mainHandler = Handler(Looper.getMainLooper())
+                            var downX = 0f
+                            var downY = 0f
+                            var longPressTriggered = false
+                            var draggingDown = false
+                            var lastTapTimeMs = 0L
+                            var lastTapSide = 0
+                            var pendingSingleTap: Runnable? = null
+                            val longPressRunnable = Runnable {
+                                longPressTriggered = true
+                                viewModel.playerController.setHoldSpeedBoost(true)
                             }
 
-                            playerViewRef = this
-                        }
-                    },
-                    update = { view ->
-                        if (view.player !== viewModel.playerController.exoPlayer) {
-                            view.player = viewModel.playerController.exoPlayer
-                        }
-                        view.keepScreenOn = settings.keepScreenOnWhilePlaying && state.playerSession.isPlaying && !state.audioOnlyPlayback
-                        playerViewRef = view
-                    },
-                    onRelease = { view ->
-                        // Release surface binding so rotation/fullscreen/audio toggles never crash ExoPlayer.
-                        view.setOnTouchListener(null)
-                        view.keepScreenOn = false
-                        view.player = null
-                        if (playerViewRef === view) playerViewRef = null
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            // Unified compact YouTube-style bottom control bar for BOTH Video and Audio/MP3
-            if (!isInPipMode) {
-                val ytRed = Color(0xFFFF0033)
-                val player = viewModel.playerController.exoPlayer
-                val displayedFraction = if (isVideoSeeking) {
-                    videoSeekFraction
-                } else if (videoDurationMs > 0L) {
-                    (videoPositionMs.toFloat() / videoDurationMs.toFloat()).coerceIn(0f, 1f)
-                } else {
-                    0f
-                }
-                val showControlsNow = state.audioOnlyPlayback || controlsVisible
-
-                AnimatedVisibility(
-                    visible = showControlsNow,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        // Subtle top back button
-                        IconButton(
-                            onClick = { if (state.isFullscreen) viewModel.toggleFullscreen() else onBack() },
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(4.dp)
-                                .size(34.dp)
-                                .background(Color.Black.copy(alpha = 0.45f), CircleShape),
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-
-                        // Compact bottom gradient container (red scrubber + single control bar row)
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f)),
-                                    ),
+                            PlayerView(ctx).apply {
+                                layoutParams = FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
                                 )
-                                .padding(top = 12.dp),
-                        ) {
-                            Slider(
-                                value = displayedFraction,
-                                onValueChange = { frac ->
-                                    isVideoSeeking = true
-                                    videoSeekFraction = frac
-                                },
-                                onValueChangeFinished = {
-                                    if (videoDurationMs > 0L) {
-                                        val target = (videoSeekFraction * videoDurationMs).toLong().coerceIn(0L, videoDurationMs)
-                                        player.seekTo(target)
-                                        videoPositionMs = target
-                                    }
-                                    isVideoSeeking = false
-                                },
-                                enabled = videoDurationMs > 0L,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = ytRed,
-                                    activeTrackColor = ytRed,
-                                    inactiveTrackColor = Color.White.copy(alpha = 0.35f),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(16.dp)
-                                    .padding(horizontal = 4.dp),
-                            )
+                                useController = false
+                                setShowSubtitleButton(false)
+                                player = viewModel.playerController.exoPlayer
+                                keepScreenOn = settings.keepScreenOnWhilePlaying && state.playerSession.isPlaying && !state.audioOnlyPlayback
 
+                                @SuppressLint("ClickableViewAccessibility")
+                                setOnTouchListener { v, event ->
+                                    when (event.actionMasked) {
+                                        MotionEvent.ACTION_DOWN -> {
+                                            downX = event.rawX
+                                            downY = event.rawY
+                                            longPressTriggered = false
+                                            draggingDown = false
+                                            mainHandler.postDelayed(longPressRunnable, 380L)
+                                            true
+                                        }
+                                        MotionEvent.ACTION_MOVE -> {
+                                            val dx = kotlin.math.abs(event.rawX - downX)
+                                            val dy = event.rawY - downY
+                                            if (dx > touchSlop || kotlin.math.abs(dy) > touchSlop) {
+                                                mainHandler.removeCallbacks(longPressRunnable)
+                                            }
+                                            if (!longPressTriggered &&
+                                                !state.isFullscreen &&
+                                                !isInPipMode &&
+                                                dy > touchSlop * 2 &&
+                                                dy > dx * 1.4f
+                                            ) {
+                                                draggingDown = true
+                                                dragOffsetY = dy.coerceAtLeast(0f)
+                                                true
+                                            } else {
+                                                false
+                                            }
+                                        }
+                                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                            mainHandler.removeCallbacks(longPressRunnable)
+                                            if (longPressTriggered) {
+                                                longPressTriggered = false
+                                                viewModel.playerController.setHoldSpeedBoost(false)
+                                                true
+                                            } else if (draggingDown) {
+                                                draggingDown = false
+                                                val shouldMinimize = dragOffsetY > 180f
+                                                dragOffsetY = 0f
+                                                if (shouldMinimize) {
+                                                    onBack()
+                                                }
+                                                true
+                                            } else if (event.actionMasked == MotionEvent.ACTION_UP) {
+                                                val now = android.os.SystemClock.uptimeMillis()
+                                                val tapSide = if (event.x < v.width / 2f) -1 else 1
+                                                if (now - lastTapTimeMs <= 280L && lastTapSide == tapSide) {
+                                                    pendingSingleTap?.let { mainHandler.removeCallbacks(it) }
+                                                    pendingSingleTap = null
+                                                    lastTapTimeMs = 0L
+                                                    triggerDoubleTapSeek(tapSide)
+                                                } else {
+                                                    lastTapTimeMs = now
+                                                    lastTapSide = tapSide
+                                                    pendingSingleTap?.let { mainHandler.removeCallbacks(it) }
+                                                    val r = Runnable {
+                                                        controlsVisible = !controlsVisible
+                                                        pendingSingleTap = null
+                                                    }
+                                                    pendingSingleTap = r
+                                                    mainHandler.postDelayed(r, 230L)
+                                                }
+                                                true
+                                            } else {
+                                                true
+                                            }
+                                        }
+                                        else -> false
+                                    }
+                                }
+
+                                playerViewRef = this
+                            }
+                        },
+                        update = { view ->
+                            if (view.player !== viewModel.playerController.exoPlayer) {
+                                view.player = viewModel.playerController.exoPlayer
+                            }
+                            view.keepScreenOn = settings.keepScreenOnWhilePlaying && state.playerSession.isPlaying && !state.audioOnlyPlayback
+                            playerViewRef = view
+                        },
+                        onRelease = { view ->
+                            view.setOnTouchListener(null)
+                            view.keepScreenOn = false
+                            view.player = null
+                            if (playerViewRef === view) playerViewRef = null
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                // Double-tap Left/Right Seek (-10s / +10s) YouTube ripple feedback
+                if (seekFeedbackSide != 0 && !isInPipMode) {
+                    val isLeft = seekFeedbackSide < 0
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize(),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(if (isLeft) Alignment.CenterStart else Alignment.CenterEnd)
+                                .fillMaxWidth(0.45f)
+                                .fillMaxSize()
+                                .background(
+                                    Color.White.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(
+                                        topStart = if (isLeft) 0.dp else 140.dp,
+                                        bottomStart = if (isLeft) 0.dp else 140.dp,
+                                        topEnd = if (isLeft) 140.dp else 0.dp,
+                                        bottomEnd = if (isLeft) 140.dp else 0.dp,
+                                    ),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (isLeft) Icons.Rounded.Replay10 else Icons.Rounded.Forward10,
+                                    contentDescription = if (isLeft) "Rewind 10 seconds" else "Forward 10 seconds",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                                Text(
+                                    text = "${if (isLeft) "-" else "+"}${seekFeedbackSeconds}s",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // YouTube-parity Overlay Controls (Top Bar + Center Transport + Bottom Scrubber Bar)
+                if (!isInPipMode) {
+                    val player = viewModel.playerController.exoPlayer
+                    val displayedFraction = if (isVideoSeeking) {
+                        videoSeekFraction
+                    } else if (videoDurationMs > 0L) {
+                        (videoPositionMs.toFloat() / videoDurationMs.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    val showControlsNow = state.audioOnlyPlayback || controlsVisible
+
+                    AnimatedVisibility(
+                        visible = showControlsNow,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.34f)),
+                        ) {
+                            // Top Bar: Back (left) · Loop, Cast/Browser, CC, Settings, Overflow (right)
                             Row(
                                 modifier = Modifier
+                                    .align(Alignment.TopCenter)
                                     .fillMaxWidth()
-                                    .height(38.dp)
-                                    .padding(horizontal = 6.dp),
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent),
+                                        ),
+                                    )
+                                    .padding(horizontal = 4.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                // Left: Play/Pause · Prev · Next · Volume · Time
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                IconButton(
+                                    onClick = { if (state.isFullscreen) viewModel.toggleFullscreen() else onBack() },
+                                    modifier = Modifier.size(36.dp),
                                 ) {
-                                    IconButton(
-                                        onClick = { if (player.isPlaying) player.pause() else player.play() },
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (state.playerSession.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                            contentDescription = if (state.playerSession.isPlaying) "Pause" else "Play",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(21.dp),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { viewModel.playPreviousVideo() },
-                                        modifier = Modifier.size(30.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.SkipPrevious,
-                                            contentDescription = "Previous video",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(19.dp),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { viewModel.playNextVideo() },
-                                        modifier = Modifier.size(30.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.SkipNext,
-                                            contentDescription = "Next",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(19.dp),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            isMuted = !isMuted
-                                            player.volume = if (isMuted) 0f else 1f
-                                        },
-                                        modifier = Modifier.size(30.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                                            contentDescription = if (isMuted) "Unmute" else "Mute",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(19.dp),
-                                        )
-                                    }
-                                    val shownPos = if (isVideoSeeking && videoDurationMs > 0L) {
-                                        (videoSeekFraction * videoDurationMs).toLong()
-                                    } else {
-                                        videoPositionMs
-                                    }
-                                    val timeLabel = if (videoDurationMs > 0L) {
-                                        "${Formatters.formatDuration((shownPos / 1000L).toInt())} / ${Formatters.formatDuration((videoDurationMs / 1000L).toInt())}"
-                                    } else {
-                                        Formatters.formatDuration((shownPos / 1000L).toInt())
-                                    }
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = timeLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = Color.White,
-                                        maxLines = 1,
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = "Back",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
 
-                                // Right: CC · Settings · PiP · Fullscreen
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
+                                    IconButton(
+                                        onClick = {
+                                            isLooping = !isLooping
+                                            onShowMessage(if (isLooping) "Loop enabled" else "Loop off")
+                                        },
+                                        modifier = Modifier.size(34.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isLooping) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                            contentDescription = if (isLooping) "Loop On" else "Loop Off",
+                                            tint = if (isLooping) ytRed else Color.White,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+
+                                    if (state.sourceUrl.startsWith("http")) {
+                                        IconButton(
+                                            onClick = {
+                                                onShowMessage("Opening in Koy Browser…")
+                                                onOpenInBrowser(state.sourceUrl)
+                                            },
+                                            modifier = Modifier.size(34.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Cast,
+                                                contentDescription = "Cast / Open in Browser",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+
                                     val subs = state.metadata?.subtitles.orEmpty()
                                     if (subs.isNotEmpty()) {
                                         Box {
                                             IconButton(
-                                                onClick = { ccMenuOpen = true },
-                                                modifier = Modifier.size(30.dp),
+                                                onClick = { overlayCcMenuOpen = true },
+                                                modifier = Modifier.size(34.dp),
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.ClosedCaption,
-                                                    contentDescription = "Subtitles",
+                                                    contentDescription = "Captions",
                                                     tint = if (state.activeStreamSubtitle != null) ytRed else Color.White,
-                                                    modifier = Modifier.size(19.dp),
+                                                    modifier = Modifier.size(21.dp),
                                                 )
                                             }
-                                            DropdownMenu(expanded = ccMenuOpen, onDismissRequest = { ccMenuOpen = false }) {
+                                            DropdownMenu(
+                                                expanded = overlayCcMenuOpen,
+                                                onDismissRequest = { overlayCcMenuOpen = false },
+                                                modifier = Modifier.background(Color(0xFF1E1E1E)),
+                                            ) {
                                                 DropdownMenuItem(
-                                                    text = { Text("Off") },
+                                                    text = {
+                                                        Text(
+                                                            "Off",
+                                                            color = if (state.activeStreamSubtitle == null) ytRed else Color.White,
+                                                        )
+                                                    },
                                                     onClick = {
                                                         viewModel.switchLiveSubtitle(null)
-                                                        ccMenuOpen = false
+                                                        overlayCcMenuOpen = false
                                                     },
                                                 )
                                                 subs.forEach { sub ->
                                                     val lbl = if (sub.isAuto) "${sub.label} (Auto)" else sub.label
+                                                    val isSelected = state.activeStreamSubtitle?.code == sub.code
                                                     DropdownMenuItem(
-                                                        text = { Text(lbl) },
+                                                        text = { Text(lbl, color = if (isSelected) ytRed else Color.White) },
                                                         onClick = {
                                                             viewModel.switchLiveSubtitle(sub)
-                                                            ccMenuOpen = false
+                                                            overlayCcMenuOpen = false
                                                         },
                                                     )
                                                 }
                                             }
                                         }
                                     }
+
                                     Box {
                                         IconButton(
                                             onClick = { playerSettingsMenuOpen = true },
-                                            modifier = Modifier.size(30.dp),
+                                            modifier = Modifier.size(34.dp),
                                         ) {
                                             Icon(
                                                 Icons.Rounded.Settings,
                                                 contentDescription = "Player settings",
                                                 tint = Color.White,
-                                                modifier = Modifier.size(19.dp),
+                                                modifier = Modifier.size(20.dp),
                                             )
                                         }
                                         DropdownMenu(
@@ -649,6 +745,48 @@ fun WatchScreen(
                                             onDismissRequest = { playerSettingsMenuOpen = false },
                                             modifier = Modifier.background(Color(0xFF1E1E1E)),
                                         ) {
+                                            DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) },
+                                                text = {
+                                                    Row(
+                                                        modifier = Modifier.width(190.dp),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text("Quality", color = Color.White)
+                                                        Text(
+                                                            text = "${state.activeStreamQualityLabel} ›",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = Color(0xFFAAAAAA),
+                                                        )
+                                                    }
+                                                },
+                                                onClick = {
+                                                    playerSettingsMenuOpen = false
+                                                    overlayQualityMenuOpen = true
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Rounded.Speed, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) },
+                                                text = {
+                                                    Row(
+                                                        modifier = Modifier.width(190.dp),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text("Playback speed", color = Color.White)
+                                                        Text(
+                                                            text = if (state.playerSession.playbackSpeed == 1.0f) "Normal ›" else "${state.playerSession.playbackSpeed}x ›",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = Color(0xFFAAAAAA),
+                                                        )
+                                                    }
+                                                },
+                                                onClick = {
+                                                    playerSettingsMenuOpen = false
+                                                    overlaySpeedMenuOpen = true
+                                                },
+                                            )
                                             DropdownMenuItem(
                                                 leadingIcon = { Icon(Icons.Rounded.NightlightRound, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) },
                                                 text = {
@@ -670,57 +808,76 @@ fun WatchScreen(
                                                     sleepTimerMenuOpen = true
                                                 },
                                             )
-                                            DropdownMenuItem(
-                                                leadingIcon = { Icon(Icons.Rounded.Speed, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) },
-                                                text = {
-                                                    Row(
-                                                        modifier = Modifier.width(190.dp),
-                                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                    ) {
-                                                        Text("Playback speed", color = Color.White)
-                                                        Text(
-                                                            text = if (state.playerSession.playbackSpeed == 1.0f) "Normal ›" else "${state.playerSession.playbackSpeed}x ›",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = Color(0xFFAAAAAA),
-                                                        )
-                                                    }
-                                                },
-                                                onClick = {
-                                                    playerSettingsMenuOpen = false
-                                                    speedMenuOpen = true
-                                                },
-                                            )
-                                            DropdownMenuItem(
-                                                leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) },
-                                                text = {
-                                                    Row(
-                                                        modifier = Modifier.width(190.dp),
-                                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                    ) {
-                                                        Text("Quality", color = Color.White)
-                                                        Text(
-                                                            text = "${state.activeStreamQualityLabel} ›",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = Color(0xFFAAAAAA),
-                                                        )
-                                                    }
-                                                },
-                                                onClick = {
-                                                    playerSettingsMenuOpen = false
-                                                    qualityMenuOpen = true
-                                                },
-                                            )
                                             if (state.metadata != null) {
                                                 DropdownMenuItem(
                                                     leadingIcon = { Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) },
-                                                    text = { Text("Audio only", color = Color.White) },
+                                                    text = { Text(if (state.audioOnlyPlayback) "Switch to Video" else "Audio only", color = Color.White) },
                                                     onClick = {
                                                         playerSettingsMenuOpen = false
                                                         viewModel.toggleAudioOnlyMode()
                                                     },
                                                 )
+                                            }
+                                        }
+                                        DropdownMenu(
+                                            expanded = overlaySpeedMenuOpen,
+                                            onDismissRequest = { overlaySpeedMenuOpen = false },
+                                            modifier = Modifier.background(Color(0xFF1E1E1E)),
+                                        ) {
+                                            speedOptions.forEach { spd ->
+                                                val lbl = if (spd == 1.0f) "Normal" else "${spd}x"
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            lbl,
+                                                            color = if (state.playerSession.playbackSpeed == spd) ytRed else Color.White,
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        viewModel.setPlaybackSpeed(spd)
+                                                        overlaySpeedMenuOpen = false
+                                                    },
+                                                )
+                                            }
+                                        }
+                                        DropdownMenu(
+                                            expanded = overlayQualityMenuOpen,
+                                            onDismissRequest = { overlayQualityMenuOpen = false },
+                                            modifier = Modifier.background(Color(0xFF1E1E1E)),
+                                        ) {
+                                            listOf(
+                                                StreamQualityPreference.ULTRA_SAVER_144P to "144p · Data Saver",
+                                                StreamQualityPreference.SAVER_240P to "240p · Low Data",
+                                                StreamQualityPreference.DATA_SAVER_360P to "360p · Saver",
+                                            ).forEach { (preset, lbl) ->
+                                                DropdownMenuItem(
+                                                    text = { Text(lbl, color = Color.White) },
+                                                    onClick = {
+                                                        viewModel.applyDataSaverPreset(preset)
+                                                        overlayQualityMenuOpen = false
+                                                    },
+                                                )
+                                            }
+                                            val fmts = state.metadata?.formats.orEmpty().filter {
+                                                !it.isAudioOnly && it.streamUrl.startsWith("http")
+                                            }
+                                            if (fmts.isNotEmpty()) {
+                                                HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
+                                                fmts.forEach { fmt ->
+                                                    val active = state.activeStreamHeight == fmt.height && fmt.height != null
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(
+                                                                "${fmt.label} (${fmt.ext.uppercase()})",
+                                                                color = if (active) ytRed else Color.White,
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            viewModel.switchStreamQuality(fmt)
+                                                            overlayQualityMenuOpen = false
+                                                        },
+                                                    )
+                                                }
                                             }
                                         }
                                         DropdownMenu(
@@ -730,7 +887,7 @@ fun WatchScreen(
                                         ) {
                                             listOf(0 to "Off", 15 to "15 min", 30 to "30 min", 60 to "60 min").forEach { (mins, label) ->
                                                 DropdownMenuItem(
-                                                    text = { Text(label, color = if (sleepTimerMinutes == mins) KoyPrimary else Color.White) },
+                                                    text = { Text(label, color = if (sleepTimerMinutes == mins) ytRed else Color.White) },
                                                     onClick = {
                                                         sleepTimerMinutes = mins
                                                         sleepTimerMenuOpen = false
@@ -740,83 +897,267 @@ fun WatchScreen(
                                             }
                                         }
                                     }
+
+                                    Box {
+                                        IconButton(
+                                            onClick = { overlayMoreMenuOpen = true },
+                                            modifier = Modifier.size(34.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.MoreVert,
+                                                contentDescription = "More options",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = overlayMoreMenuOpen,
+                                            onDismissRequest = { overlayMoreMenuOpen = false },
+                                            modifier = Modifier.background(Color(0xFF1E1E1E)),
+                                        ) {
+                                            if (!state.audioOnlyPlayback) {
+                                                DropdownMenuItem(
+                                                    leadingIcon = { Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) },
+                                                    text = { Text("Picture-in-Picture", color = Color.White) },
+                                                    onClick = {
+                                                        overlayMoreMenuOpen = false
+                                                        onEnterPip()
+                                                    },
+                                                )
+                                            }
+                                            DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Rounded.Repeat, contentDescription = null, tint = if (isLooping) ytRed else Color.White, modifier = Modifier.size(18.dp)) },
+                                                text = { Text(if (isLooping) "Loop: On" else "Loop: Off", color = Color.White) },
+                                                onClick = {
+                                                    isLooping = !isLooping
+                                                    overlayMoreMenuOpen = false
+                                                    onShowMessage(if (isLooping) "Loop enabled" else "Loop off")
+                                                },
+                                            )
+                                            if (state.sourceUrl.startsWith("http")) {
+                                                DropdownMenuItem(
+                                                    leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) },
+                                                    text = { Text("Share link", color = Color.White) },
+                                                    onClick = {
+                                                        overlayMoreMenuOpen = false
+                                                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                                            type = "text/plain"
+                                                            putExtra(android.content.Intent.EXTRA_TEXT, state.sourceUrl)
+                                                        }
+                                                        runCatching {
+                                                            context.startActivity(android.content.Intent.createChooser(send, "Share video"))
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Center Transport Controls: Previous · Large Play/Pause · Next
+                            if (!state.isLoading && !state.isAutoReloading) {
+                                Row(
+                                    modifier = Modifier.align(Alignment.Center),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                                ) {
                                     IconButton(
-                                        onClick = onEnterPip,
-                                        modifier = Modifier.size(30.dp),
+                                        onClick = { viewModel.playPreviousVideo() },
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .background(Color.Black.copy(alpha = 0.45f), CircleShape),
                                     ) {
                                         Icon(
-                                            Icons.Rounded.PictureInPictureAlt,
-                                            contentDescription = "Picture-in-Picture",
+                                            Icons.Rounded.SkipPrevious,
+                                            contentDescription = "Previous video",
                                             tint = Color.White,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(28.dp),
                                         )
                                     }
                                     IconButton(
-                                        onClick = { viewModel.toggleFullscreen() },
-                                        modifier = Modifier.size(30.dp),
+                                        onClick = { if (player.isPlaying) player.pause() else player.play() },
+                                        modifier = Modifier
+                                            .size(60.dp)
+                                            .background(Color.Black.copy(alpha = 0.55f), CircleShape),
                                     ) {
                                         Icon(
-                                            imageVector = if (state.isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                            contentDescription = "Fullscreen",
+                                            imageVector = if (state.playerSession.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            contentDescription = if (state.playerSession.isPlaying) "Pause" else "Play",
                                             tint = Color.White,
-                                            modifier = Modifier.size(20.dp),
+                                            modifier = Modifier.size(38.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.playNextVideo() },
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.SkipNext,
+                                            contentDescription = "Next video",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(28.dp),
                                         )
                                     }
                                 }
                             }
+
+                            // Bottom Bar: Timestamp + Mute (left) · Fullscreen (right) + #FF0000 Scrubber
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)),
+                                        ),
+                                    )
+                                    .padding(top = 12.dp, bottom = 2.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(34.dp)
+                                        .padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        val shownPos = if (isVideoSeeking && videoDurationMs > 0L) {
+                                            (videoSeekFraction * videoDurationMs).toLong()
+                                        } else {
+                                            videoPositionMs
+                                        }
+                                        val timeLabel = if (videoDurationMs > 0L) {
+                                            "${Formatters.formatDuration((shownPos / 1000L).toInt())} / ${Formatters.formatDuration((videoDurationMs / 1000L).toInt())}"
+                                        } else {
+                                            Formatters.formatDuration((shownPos / 1000L).toInt())
+                                        }
+                                        Text(
+                                            text = timeLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                isMuted = !isMuted
+                                                player.volume = if (isMuted) 0f else 1f
+                                            },
+                                            modifier = Modifier.size(30.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                                contentDescription = if (isMuted) "Unmute" else "Mute",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        IconButton(
+                                            onClick = { viewModel.toggleFullscreen() },
+                                            modifier = Modifier.size(32.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (state.isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                                contentDescription = if (state.isFullscreen) "Exit Fullscreen" else "Fullscreen",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Slider(
+                                    value = displayedFraction,
+                                    onValueChange = { frac ->
+                                        isVideoSeeking = true
+                                        videoSeekFraction = frac
+                                    },
+                                    onValueChangeFinished = {
+                                        if (videoDurationMs > 0L) {
+                                            val target = (videoSeekFraction * videoDurationMs).toLong().coerceIn(0L, videoDurationMs)
+                                            player.seekTo(target)
+                                            videoPositionMs = target
+                                        }
+                                        isVideoSeeking = false
+                                    },
+                                    enabled = videoDurationMs > 0L,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = ytRed,
+                                        activeTrackColor = ytRed,
+                                        inactiveTrackColor = Color.White.copy(alpha = 0.35f),
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(16.dp)
+                                        .padding(horizontal = 4.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    // Thin #FF0000 progress line along the very bottom edge when controls are hidden
+                    if (!showControlsNow && videoDurationMs > 0L) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .height(2.5.dp)
+                                .background(Color.White.copy(alpha = 0.25f)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(displayedFraction)
+                                    .height(2.5.dp)
+                                    .background(ytRed),
+                            )
                         }
                     }
                 }
 
-                // Thin red progress line along the very bottom edge when controls are hidden
-                if (!showControlsNow && videoDurationMs > 0L) {
-                    Box(
+                if (state.playerSession.isSpeedBoosting && !isInPipMode) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color.Black.copy(alpha = 0.78f),
                         modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .height(2.5.dp)
-                            .background(Color.White.copy(alpha = 0.25f)),
+                            .align(Alignment.TopCenter)
+                            .padding(top = 12.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(displayedFraction)
-                                .height(2.5.dp)
-                                .background(ytRed),
+                        Text(
+                            text = "2x ▸▸",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
                         )
                     }
                 }
-            }
 
-            if (state.playerSession.isSpeedBoosting && !isInPipMode) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color.Black.copy(alpha = 0.78f),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 12.dp),
-                ) {
-                    Text(
-                        text = "2x ▸▸",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
-                    )
-                }
-            }
-
-            if ((state.isLoading || state.isAutoReloading) && !isInPipMode) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    CircularProgressIndicator(color = KoyPrimary)
-                    if (state.isAutoReloading) {
-                        Text(
-                            text = "Reconnecting stream (${state.autoReloadAttempt}/3)…",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                        )
+                if ((state.isLoading || state.isAutoReloading) && !isInPipMode) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        CircularProgressIndicator(color = KoyPrimary)
+                        if (state.isAutoReloading) {
+                            Text(
+                                text = "Reconnecting stream (${state.autoReloadAttempt}/3)…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                            )
+                        }
                     }
                 }
             }
@@ -1207,9 +1548,15 @@ fun WatchScreen(
                         onClick = { speedMenuOpen = true },
                     )
                     DropdownMenu(expanded = speedMenuOpen, onDismissRequest = { speedMenuOpen = false }) {
-                        listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { spd ->
+                        speedOptions.forEach { spd ->
+                            val lbl = if (spd == 1.0f) "Normal (1.0x)" else "${spd}x"
                             DropdownMenuItem(
-                                text = { Text("${spd}x") },
+                                text = {
+                                    Text(
+                                        lbl,
+                                        color = if (state.playerSession.playbackSpeed == spd) ytRed else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                },
                                 onClick = {
                                     viewModel.setPlaybackSpeed(spd)
                                     speedMenuOpen = false
@@ -1217,6 +1564,40 @@ fun WatchScreen(
                             )
                         }
                     }
+                }
+
+                WatchActionPill(
+                    label = if (isLooping) "Loop On" else "Loop",
+                    icon = if (isLooping) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    selected = isLooping,
+                    pillBg = pillBg,
+                    onClick = {
+                        isLooping = !isLooping
+                        onShowMessage(if (isLooping) "Loop enabled" else "Loop off")
+                    },
+                )
+
+                if (youtubeVideoId != null && state.localEntity == null && settings.syncWatchHistoryWithYouTubePlayer) {
+                    WatchActionPill(
+                        label = if (useOfficialYouTubePlayer) "YT Sync ON" else "YT Sync",
+                        icon = Icons.Rounded.Cast,
+                        selected = useOfficialYouTubePlayer,
+                        pillBg = pillBg,
+                        onClick = {
+                            if (!isYouTubeSignedIn) {
+                                onShowMessage("Sign in to Google/YouTube in Koy Browser to sync Watch History.")
+                                onOpenInBrowser(BrowserCookieSync.YOUTUBE_SIGN_IN_URL)
+                            } else if (useOfficialYouTubePlayer) {
+                                forceExoPlayerForUrl = true
+                                viewModel.startCurrentVideoInExoPlayer()
+                                onShowMessage("Switched to Koy ExoPlayer for this video.")
+                            } else {
+                                forceExoPlayerForUrl = false
+                                viewModel.playerController.exoPlayer.pause()
+                                onShowMessage("Switched to official YouTube player for Watch History sync.")
+                            }
+                        },
+                    )
                 }
 
                 if (currentLocal != null) {
@@ -1233,6 +1614,22 @@ fun WatchScreen(
                                 currentLocal.mimeType,
                                 currentLocal.title,
                             ).onFailure { onShowMessage(it.message ?: "Unable to share file.") }
+                        },
+                    )
+                } else if (state.sourceUrl.startsWith("http")) {
+                    WatchActionPill(
+                        label = "Share",
+                        icon = Icons.Rounded.Share,
+                        selected = false,
+                        pillBg = pillBg,
+                        onClick = {
+                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(android.content.Intent.EXTRA_TEXT, state.sourceUrl)
+                            }
+                            runCatching {
+                                context.startActivity(android.content.Intent.createChooser(send, "Share video"))
+                            }.onFailure { onShowMessage(it.message ?: "Unable to share link.") }
                         },
                     )
                 }

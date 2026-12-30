@@ -45,6 +45,7 @@ class SettingsDataStore(private val context: Context) {
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val AUTO_MEDIA_SCAN = booleanPreferencesKey("auto_media_scan")
+        val SYNC_WATCH_HISTORY_YT_PLAYER = booleanPreferencesKey("sync_watch_history_yt_player")
     }
 
     val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -75,11 +76,12 @@ class SettingsDataStore(private val context: Context) {
             hideFeedActionIcons = prefs[Keys.HIDE_FEED_ACTION_ICONS] ?: false,
             keepScreenOnWhilePlaying = prefs[Keys.KEEP_SCREEN_ON] ?: true,
             defaultAudioOnlyStreaming = prefs[Keys.DEFAULT_AUDIO_ONLY_STREAM] ?: false,
-            defaultPlaybackSpeed = (prefs[Keys.DEFAULT_PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.5f),
+            defaultPlaybackSpeed = (prefs[Keys.DEFAULT_PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.25f, 2.5f),
             wifiOnly = prefs[Keys.WIFI_ONLY] ?: false,
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
             themeMode = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.DARK),
             autoMediaScan = prefs[Keys.AUTO_MEDIA_SCAN] ?: true,
+            syncWatchHistoryWithYouTubePlayer = prefs[Keys.SYNC_WATCH_HISTORY_YT_PLAYER] ?: true,
         )
     }
 
@@ -155,7 +157,7 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setDefaultPlaybackSpeed(speed: Float) {
-        context.settingsDataStore.edit { it[Keys.DEFAULT_PLAYBACK_SPEED] = speed.coerceIn(0.5f, 2.5f) }
+        context.settingsDataStore.edit { it[Keys.DEFAULT_PLAYBACK_SPEED] = speed.coerceIn(0.25f, 2.5f) }
     }
 
     suspend fun setWifiOnly(enabled: Boolean) {
@@ -172,5 +174,9 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setAutoMediaScan(enabled: Boolean) {
         context.settingsDataStore.edit { it[Keys.AUTO_MEDIA_SCAN] = enabled }
+    }
+
+    suspend fun setSyncWatchHistoryWithYouTubePlayer(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.SYNC_WATCH_HISTORY_YT_PLAYER] = enabled }
     }
 }

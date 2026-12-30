@@ -59,9 +59,10 @@ data class AppSettings(
     val notificationsEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val autoMediaScan: Boolean = true,
+    val syncWatchHistoryWithYouTubePlayer: Boolean = true,
 ) {
     companion object {
-        val PLAYBACK_SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+        val PLAYBACK_SPEED_OPTIONS = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
         val QUALITY_OPTIONS = listOf(
             "Best Available",
             "2160p (4K)",
