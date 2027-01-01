@@ -119,6 +119,25 @@ class KoyPlayerController(private val context: Context) {
     private val _videoEndedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 2)
     val videoEndedEvents: SharedFlow<Unit> = _videoEndedEvents.asSharedFlow()
 
+    @Volatile
+    var onSkipNext: (() -> Unit)? = null
+
+    @Volatile
+    var onSkipPrevious: (() -> Unit)? = null
+
+    fun skipNext() {
+        onSkipNext?.invoke()
+    }
+
+    fun skipPrevious() {
+        onSkipPrevious?.invoke()
+    }
+
+    fun togglePlayPause() {
+        val player = _exoPlayer ?: return
+        if (player.isPlaying) player.pause() else player.play()
+    }
+
     private val _feedPreviewState = MutableStateFlow(FeedPreviewState())
     val feedPreviewState: StateFlow<FeedPreviewState> = _feedPreviewState.asStateFlow()
 

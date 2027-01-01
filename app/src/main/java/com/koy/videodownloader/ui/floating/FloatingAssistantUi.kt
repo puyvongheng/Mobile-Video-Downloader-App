@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Minimize
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Videocam
@@ -459,54 +460,165 @@ private fun FloatingAssistantPanel(
                             modifier = Modifier.padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 72.dp, height = 46.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (meta.thumbnailUrl.isNotBlank()) {
-                                        AsyncImage(
-                                            model = meta.thumbnailUrl,
-                                            contentDescription = meta.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.matchParentSize(),
+                            // Cover + Duration (min) + Size (MB) + Title
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(124.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (meta.thumbnailUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = meta.thumbnailUrl,
+                                        contentDescription = meta.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.matchParentSize(),
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Rounded.Videocam,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(36.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (meta.websiteName.isNotBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color.Black.copy(alpha = 0.65f),
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(6.dp),
+                                    ) {
+                                        Text(
+                                            text = listOf(meta.websiteName, meta.streamType)
+                                                .filter { it.isNotBlank() }
+                                                .joinToString(" · "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         )
-                                    } else {
-                                        Icon(Icons.Rounded.Videocam, contentDescription = null)
                                     }
                                 }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = meta.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = listOf(meta.websiteName, meta.streamType)
-                                            .filter { it.isNotBlank() }
-                                            .joinToString(" · "),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
+                                if (meta.durationSeconds > 0L) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color.Black.copy(alpha = 0.72f),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(6.dp),
+                                    ) {
+                                        Text(
+                                            text = Formatters.formatDuration(meta.durationSeconds),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
                                 }
                             }
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(
-                                    selected = state.selectedMode == DownloadMode.VIDEO,
-                                    onClick = { onSelectMode(DownloadMode.VIDEO) },
-                                    label = { Text("MP4 Video") },
+                            Text(
+                                text = meta.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+
+                            val primaryFormat = meta.formats.firstOrNull {
+                                if (state.selectedMode == DownloadMode.AUDIO) it.isAudioOnly else !it.isAudioOnly
+                            } ?: meta.formats.firstOrNull()
+                            val primarySize = primaryFormat?.fileSizeBytes?.takeIf { it > 0L }?.let {
+                                val s = Formatters.formatBytes(it)
+                                if (primaryFormat.isEstimatedSize) "~$s" else s
+                            }
+                            val metaSummary = listOfNotNull(
+                                meta.durationSeconds.takeIf { it > 0L }?.let { Formatters.formatDuration(it) },
+                                primarySize,
+                                meta.uploader.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
+                            if (metaSummary.isNotBlank()) {
+                                Text(
+                                    text = metaSummary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                FilterChip(
-                                    selected = state.selectedMode == DownloadMode.AUDIO,
-                                    onClick = { onSelectMode(DownloadMode.AUDIO) },
-                                    label = { Text("MP3 Audio") },
-                                )
+                            }
+
+                            // Segmented Video / Audio Toggle
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    val isVideo = state.selectedMode == DownloadMode.VIDEO
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = if (isVideo) KoyPrimary else Color.Transparent,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .clickable { onSelectMode(DownloadMode.VIDEO) },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Videocam,
+                                                contentDescription = null,
+                                                tint = if (isVideo) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Video",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = if (isVideo) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = if (!isVideo) KoyPrimary else Color.Transparent,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .clickable { onSelectMode(DownloadMode.AUDIO) },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MusicNote,
+                                                contentDescription = null,
+                                                tint = if (!isVideo) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Audio",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = if (!isVideo) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             if (state.selectedMode == DownloadMode.VIDEO && meta.subtitles.isNotEmpty()) {

@@ -330,17 +330,5 @@ fun BuiltInBrowserScreen(
                 webViewRef = null
             },
         )
-
-        Button(
-            onClick = { onAnalyzeMediaUrl(currentPageUrl) },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-        ) {
-            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Analyze & Download Current Page")
-        }
     }
 }

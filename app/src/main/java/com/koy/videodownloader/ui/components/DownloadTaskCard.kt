@@ -135,6 +135,7 @@ fun DownloadTaskCard(
     selectionMode: Boolean = false,
     isSelected: Boolean = false,
     onToggleSelect: (() -> Unit)? = null,
+    threadCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val statusColor = statusAccentColor(task.status)
@@ -280,6 +281,9 @@ fun DownloadTaskCard(
                         StatusChip(text = task.status.label, color = statusColor)
                         MetaBadge(text = task.selectedFormat.uppercase())
                         MetaBadge(text = task.selectedQuality)
+                        if (task.status.isActive && threadCount > 0) {
+                            MetaBadge(text = "$threadCount threads")
+                        }
                         if (task.subtitleLang.isNotBlank()) {
                             MetaBadge(text = "CC ${task.subtitleLang.uppercase()}")
                         }

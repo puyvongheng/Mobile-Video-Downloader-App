@@ -294,15 +294,38 @@ class WatchViewModel(
             )
         }
         loadJob = viewModelScope.launch {
+            // If this URL is already downloaded locally and user just wants to watch,
+            // play the local file immediately (works offline and without login).
+            if (!autoExpandDownload && !preservePlaylist) {
+                val localMatch = runCatching {
+                    repository.getAll().firstOrNull {
+                        it.status == DownloadStatus.COMPLETED &&
+                            it.url.equals(url, ignoreCase = true) &&
+                            (it.contentUri.isNotBlank() || it.filePath.isNotBlank())
+                    }
+                }.getOrNull()
+                if (localMatch != null) {
+                    openLocalDownload(localMatch)
+                    return@launch
+                }
+            }
+
             val isMixUrl = url.contains("list=RD", ignoreCase = true)
             val isPlaylistUrl = !isMixUrl && (
                 url.contains("/playlist", ignoreCase = true) ||
                     (url.contains("list=", ignoreCase = true) && !url.contains("watch?v=", ignoreCase = true) && !url.contains("youtu.be/", ignoreCase = true))
                 )
-            val rawMeta = if (isPlaylistUrl) {
+            var rawMeta = if (isPlaylistUrl) {
                 pythonEngine.inspectMedia(url)
             } else {
                 pythonEngine.inspectMediaFast(url)
+            }
+            // Retry with full extractor if fast inspect couldn't resolve playable media (e.g. false LOGIN_REQUIRED).
+            if (!isPlaylistUrl && !rawMeta.canDownload && rawMeta.playbackVideoUrl.isBlank() && rawMeta.playbackAudioUrl.isBlank()) {
+                val fallbackMeta = pythonEngine.inspectMedia(url)
+                if (fallbackMeta.canDownload || fallbackMeta.playbackVideoUrl.isNotBlank() || fallbackMeta.playbackAudioUrl.isNotBlank()) {
+                    rawMeta = fallbackMeta
+                }
             }
             val meta = if (keptPlaylist.isNotEmpty() && rawMeta.playlistEntries.size <= 1) {
                 rawMeta.copy(
@@ -316,6 +339,7 @@ class WatchViewModel(
                 rawMeta
             }
             if (!meta.canDownload && meta.playbackVideoUrl.isBlank() && meta.playbackAudioUrl.isBlank()) {
+                playerController.stopAndClear()
                 _baseState.update {
                     it.copy(
                         isLoading = false,

@@ -1,10 +1,16 @@
 package com.koy.videodownloader
 
 import android.Manifest
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
@@ -25,7 +31,24 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_TAB = "extra_open_tab"
         const val EXTRA_OPEN_BROWSER_URL = "extra_open_browser_url"
+        private const val ACTION_PIP_CONTROL = "com.koy.videodownloader.action.PIP_CONTROL"
+        private const val EXTRA_PIP_CONTROL_TYPE = "pip_control_type"
+        private const val PIP_CONTROL_PREV = 1
+        private const val PIP_CONTROL_PLAY_PAUSE = 2
+        private const val PIP_CONTROL_NEXT = 3
         private val eventCounter = AtomicLong(1L)
+    }
+
+    private val pipControlReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != ACTION_PIP_CONTROL) return
+            val controller = (application as KoyApplication).container.playerController
+            when (intent.getIntExtra(EXTRA_PIP_CONTROL_TYPE, 0)) {
+                PIP_CONTROL_PREV -> controller.skipPrevious()
+                PIP_CONTROL_PLAY_PAUSE -> controller.togglePlayPause()
+                PIP_CONTROL_NEXT -> controller.skipNext()
+            }
+        }
     }
 
     private val pendingShareEvent = mutableStateOf<ShareEvent?>(null)
@@ -42,6 +65,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
+        ContextCompat.registerReceiver(
+            this,
+            pipControlReceiver,
+            IntentFilter(ACTION_PIP_CONTROL),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
 
         // Only parse launch intent on fresh start so rotation/recreation never replays analysis.
         if (savedInstanceState == null) {
@@ -97,12 +126,40 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(pipControlReceiver) }
+        super.onDestroy()
+    }
+
+    private fun buildPipActions(): List<RemoteAction> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return emptyList()
+        fun action(requestCode: Int, type: Int, iconRes: Int, title: String): RemoteAction {
+            val intent = Intent(ACTION_PIP_CONTROL).apply {
+                setPackage(packageName)
+                putExtra(EXTRA_PIP_CONTROL_TYPE, type)
+            }
+            val pi = PendingIntent.getBroadcast(
+                this,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            return RemoteAction(Icon.createWithResource(this, iconRes), title, title, pi)
+        }
+        return listOf(
+            action(901, PIP_CONTROL_PREV, android.R.drawable.ic_media_previous, "Previous"),
+            action(902, PIP_CONTROL_PLAY_PAUSE, android.R.drawable.ic_media_play, "Play/Pause"),
+            action(903, PIP_CONTROL_NEXT, android.R.drawable.ic_media_next, "Next"),
+        )
+    }
+
     private fun updatePipEligibility(eligible: Boolean) {
         canAutoEnterPip.value = eligible
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching {
                 val params = PictureInPictureParams.Builder()
                     .setAspectRatio(Rational(16, 9))
+                    .setActions(buildPipActions())
                     .setAutoEnterEnabled(eligible)
                     .build()
                 setPictureInPictureParams(params)
@@ -115,6 +172,7 @@ class MainActivity : ComponentActivity() {
             runCatching {
                 val params = PictureInPictureParams.Builder()
                     .setAspectRatio(Rational(16, 9))
+                    .setActions(buildPipActions())
                     .apply {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             setAutoEnterEnabled(canAutoEnterPip.value)

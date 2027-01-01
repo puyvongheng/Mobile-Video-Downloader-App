@@ -7,6 +7,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,10 +40,14 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -69,6 +75,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -79,9 +86,12 @@ import coil.compose.AsyncImage
 import com.koy.videodownloader.data.local.DownloadEntity
 import com.koy.videodownloader.ui.components.DownloadTaskCard
 import com.koy.videodownloader.ui.components.EmptyStateView
+import com.koy.videodownloader.ui.components.MediaActionBottomSheet
 import com.koy.videodownloader.utils.FileOpener
 import com.koy.videodownloader.utils.Formatters
 import com.koy.videodownloader.utils.LocalDownloadsScanner
+import com.koy.videodownloader.utils.LocalThumbnailHelper
+import com.koy.videodownloader.utils.YouTubeUrlHelper
 
 @Composable
 fun DownloadManagerScreen(
@@ -96,6 +106,8 @@ fun DownloadManagerScreen(
     var showClearDialog by remember { mutableStateOf(false) }
     var selectionMode by remember { mutableStateOf(false) }
     val selectedTaskIds = remember { mutableStateMapOf<String, Boolean>() }
+    var actionSheetTask by remember { mutableStateOf<DownloadEntity?>(null) }
+    var homeCardStyle by remember { mutableStateOf(false) }
 
     val completedTasks = remember(state.tasks) {
         state.tasks.filter { it.status == com.koy.videodownloader.domain.model.DownloadStatus.COMPLETED }
@@ -221,6 +233,12 @@ fun DownloadManagerScreen(
                             )
                         }
                     }
+                }
+                IconButton(onClick = { homeCardStyle = !homeCardStyle }) {
+                    Icon(
+                        imageVector = if (homeCardStyle) Icons.Rounded.ViewList else Icons.Rounded.ViewAgenda,
+                        contentDescription = if (homeCardStyle) "Compact List View" else "Home Card View",
+                    )
                 }
                 Box {
                     IconButton(onClick = { sortMenuExpanded = true }) {
@@ -512,7 +530,8 @@ fun DownloadManagerScreen(
                                             onCancel = { viewModel.cancel(task.taskId) },
                                             onRetry = { viewModel.retry(task.taskId) },
                                             onDelete = { viewModel.delete(task.taskId) },
-                                            onPlay = { onPlayLocal(task) },
+                                            onPlay = { actionSheetTask = task },
+                                            threadCount = state.downloadThreads,
                                             selectionMode = selectionMode && task.status == com.koy.videodownloader.domain.model.DownloadStatus.COMPLETED,
                                             isSelected = selectedTaskIds[task.taskId] == true,
                                             onToggleSelect = {
@@ -535,28 +554,36 @@ fun DownloadManagerScreen(
                 }
 
                 items(standaloneTasks, key = { it.taskId }) { task ->
-                    DownloadTaskCard(
-                        task = task,
-                        onPause = { viewModel.pause(task.taskId) },
-                        onResume = { viewModel.resume(task.taskId) },
-                        onCancel = { viewModel.cancel(task.taskId) },
-                        onRetry = { viewModel.retry(task.taskId) },
-                        onDelete = { viewModel.delete(task.taskId) },
-                        onPlay = { onPlayLocal(task) },
-                        selectionMode = selectionMode && task.status == com.koy.videodownloader.domain.model.DownloadStatus.COMPLETED,
-                        isSelected = selectedTaskIds[task.taskId] == true,
-                        onToggleSelect = {
-                            selectedTaskIds[task.taskId] = !(selectedTaskIds[task.taskId] ?: false)
-                        },
-                        onOpen = {
-                            FileOpener.openFile(context, task.contentUri, task.filePath, task.mimeType)
-                                .onFailure { onShowMessage(it.message ?: "Unable to open file.") }
-                        },
-                        onShare = {
-                            FileOpener.shareFile(context, task.contentUri, task.filePath, task.mimeType, task.title)
-                                .onFailure { onShowMessage(it.message ?: "Unable to share file.") }
-                        },
-                    )
+                    if (homeCardStyle && task.status == com.koy.videodownloader.domain.model.DownloadStatus.COMPLETED) {
+                        HomeStyleDownloadCard(
+                            task = task,
+                            onClick = { actionSheetTask = task },
+                        )
+                    } else {
+                        DownloadTaskCard(
+                            task = task,
+                            onPause = { viewModel.pause(task.taskId) },
+                            onResume = { viewModel.resume(task.taskId) },
+                            onCancel = { viewModel.cancel(task.taskId) },
+                            onRetry = { viewModel.retry(task.taskId) },
+                            onDelete = { viewModel.delete(task.taskId) },
+                            onPlay = { actionSheetTask = task },
+                                            threadCount = state.downloadThreads,
+                            selectionMode = selectionMode && task.status == com.koy.videodownloader.domain.model.DownloadStatus.COMPLETED,
+                            isSelected = selectedTaskIds[task.taskId] == true,
+                            onToggleSelect = {
+                                selectedTaskIds[task.taskId] = !(selectedTaskIds[task.taskId] ?: false)
+                            },
+                            onOpen = {
+                                FileOpener.openFile(context, task.contentUri, task.filePath, task.mimeType)
+                                    .onFailure { onShowMessage(it.message ?: "Unable to open file.") }
+                            },
+                            onShare = {
+                                FileOpener.shareFile(context, task.contentUri, task.filePath, task.mimeType, task.title)
+                                    .onFailure { onShowMessage(it.message ?: "Unable to share file.") }
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -594,6 +621,144 @@ fun DownloadManagerScreen(
                         Text("Sync KOY SHARE")
                     }
                 }
+            }
+        }
+        actionSheetTask?.let { task ->
+            MediaActionBottomSheet(
+                task = task,
+                onDismiss = { actionSheetTask = null },
+                onPlay = { onPlayLocal(task) },
+                onOpenExternal = {
+                    FileOpener.openFile(context, task.contentUri, task.filePath, task.mimeType)
+                        .onFailure { onShowMessage(it.message ?: "Unable to open file.") }
+                },
+                onShare = {
+                    FileOpener.shareFile(context, task.contentUri, task.filePath, task.mimeType, task.title)
+                        .onFailure { onShowMessage(it.message ?: "Unable to share file.") }
+                },
+                onDelete = { viewModel.delete(task.taskId) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeStyleDownloadCard(
+    task: DownloadEntity,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            val context = LocalContext.current
+            val thumbKey = task.contentUri.ifBlank { task.filePath }
+            var localBitmap by remember(thumbKey) {
+                mutableStateOf(LocalThumbnailHelper.getCached(thumbKey))
+            }
+            LaunchedEffect(task.thumbnailUrl, thumbKey) {
+                if (task.thumbnailUrl.isBlank() && localBitmap == null && thumbKey.isNotBlank()) {
+                    localBitmap = LocalThumbnailHelper.loadThumbnail(
+                        context = context,
+                        contentUri = task.contentUri,
+                        filePath = task.filePath,
+                        isAudioOnly = task.isAudioOnly,
+                    )
+                }
+            }
+
+            if (task.thumbnailUrl.isNotBlank()) {
+                val optThumb = remember(task.thumbnailUrl) {
+                    YouTubeUrlHelper.optimizeThumbnailUrl(task.thumbnailUrl, compact = false)
+                }
+                AsyncImage(
+                    model = optThumb,
+                    contentDescription = task.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (localBitmap != null) {
+                Image(
+                    bitmap = localBitmap!!.asImageBitmap(),
+                    contentDescription = task.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = if (task.isAudioOnly) Icons.Rounded.MusicNote else Icons.Rounded.Videocam,
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (task.durationSeconds > 0) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color.Black.copy(alpha = 0.78f),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp),
+                ) {
+                    Text(
+                        text = Formatters.formatDuration(task.durationSeconds),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = task.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                val sizeText = if (task.totalBytes > 0L) Formatters.formatBytes(task.totalBytes) else null
+                val meta = listOfNotNull(
+                    task.websiteName.takeIf { it.isNotBlank() },
+                    task.selectedQuality.takeIf { it.isNotBlank() },
+                    sizeText,
+                ).joinToString(" · ")
+                if (meta.isNotBlank()) {
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            IconButton(onClick = onClick) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Options",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

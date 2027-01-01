@@ -27,14 +27,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Subscriptions
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
@@ -101,7 +101,7 @@ enum class KoyRoute(
     val unselectedIcon: ImageVector,
 ) {
     HOME("home", "Home", Icons.Rounded.Home, Icons.Outlined.Home),
-    SUBSCRIPTIONS("subscriptions", "Subscriptions", Icons.Rounded.Subscriptions, Icons.Outlined.Subscriptions),
+    BROWSER("browser", "Browser", Icons.Rounded.Language, Icons.Outlined.Language),
     DOWNLOADS("downloads", "Download", Icons.Rounded.DownloadForOffline, Icons.Outlined.DownloadForOffline),
     YOU("you", "About us", Icons.Rounded.Info, Icons.Outlined.Info),
 }
@@ -225,6 +225,25 @@ fun KoyApp(
             subscriptionStore = container.subscriptionStore,
         ),
     )
+    LaunchedEffect(allDownloads) {
+        val completed = allDownloads.filter { it.status == com.koy.videodownloader.domain.model.DownloadStatus.COMPLETED }
+        container.playerController.onSkipNext = {
+            if (completed.isNotEmpty()) {
+                val currentUrl = container.playerController.sessionState.value.sourceUrl
+                val currentIdx = completed.indexOfFirst { it.url == currentUrl }
+                val nextIdx = if (currentIdx >= 0) (currentIdx + 1) % completed.size else 0
+                watchViewModel.openLocalDownload(completed[nextIdx])
+            }
+        }
+        container.playerController.onSkipPrevious = {
+            if (completed.isNotEmpty()) {
+                val currentUrl = container.playerController.sessionState.value.sourceUrl
+                val currentIdx = completed.indexOfFirst { it.url == currentUrl }
+                val prevIdx = if (currentIdx >= 0) (currentIdx - 1 + completed.size) % completed.size else 0
+                watchViewModel.openLocalDownload(completed[prevIdx])
+            }
+        }
+    }
     val channelViewModel: ChannelViewModel = viewModel(
         factory = ChannelViewModel.Factory(
             pythonEngine = container.pythonEngine,
@@ -519,37 +538,21 @@ fun KoyApp(
                         onShowMessage = showMessage,
                     )
                 }
-                composable(KoyRoute.SUBSCRIPTIONS.route) {
-                    LaunchedEffect(Unit) {
-                        homeViewModel.loadCategoryFeed("Subscriptions")
-                    }
-                    HomeScreen(
-                        viewModel = homeViewModel,
-                        onNavigateToDownloads = navigateToDownloads,
-                        onOpenVideo = openRemoteVideo,
-                        onOpenChannel = openChannel,
-                        onOpenBrowser = {
-                            navController.navigate(BROWSER_ROUTE) { launchSingleTop = true }
-                        },
-                        onOpenYouTubeAccount = {
-                            browserStartUrl.value = com.koy.videodownloader.utils.BrowserCookieSync.YOUTUBE_HOME_URL
-                            navController.navigate(BROWSER_ROUTE) { launchSingleTop = true }
-                        },
-                        onOpenUrlInBrowser = { url ->
-                            browserStartUrl.value = url
-                            navController.navigate(BROWSER_ROUTE) { launchSingleTop = true }
-                        },
-                        onImportMediaClick = {
-                            showAppMediaBrowser.value = true
-                        },
-                        onDeleteDownload = { taskId ->
-                            scope.launch {
-                                container.downloadCoordinator.deleteTask(taskId)
-                                showMessage("Removed from downloads.")
+                composable(KoyRoute.BROWSER.route) {
+                    BuiltInBrowserScreen(
+                        initialUrl = browserStartUrl.value,
+                        cookieStore = container.cookieStore,
+                        onBack = {
+                            navController.navigate(KoyRoute.HOME.route) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
                             }
                         },
-                        homeRetapNonce = homeRetapNonce.intValue,
-                        hideFeedActionIcons = settings.hideFeedActionIcons,
+                        onAnalyzeMediaUrl = { url ->
+                            quickDownloadViewModel.onValidSharedUrl(url)
+                            navController.navigate(QUICK_SHARE_ROUTE) { launchSingleTop = true }
+                        },
                         onShowMessage = showMessage,
                     )
                 }

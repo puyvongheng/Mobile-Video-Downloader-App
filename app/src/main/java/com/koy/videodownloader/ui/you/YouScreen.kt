@@ -524,81 +524,12 @@ fun YouScreen(
             }
         }
 
-        // Library Section (matching YouTube "បណ្ណាល័យ")
-        item(key = "you_library_header") {
-            Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Library",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf("All", "Videos", "Music").forEach { chip ->
-                        FilterChip(
-                            selected = selectedChip == chip,
-                            onClick = { selectedChip = chip },
-                            label = { Text(chip) },
-                        )
-                    }
-                }
-            }
-        }
-
-        item(key = "you_google_account_links") {
-            Column(
-                modifier = Modifier.padding(horizontal = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Google / YouTube Account (via Koy Browser)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(
-                        selected = false,
-                        onClick = { onOpenYouTubeUrl("https://m.youtube.com/feed/subscriptions") },
-                        label = { Text("Subscriptions") },
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = { onOpenYouTubeUrl("https://m.youtube.com/playlist?list=LL") },
-                        label = { Text("Liked Videos") },
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = { onOpenYouTubeUrl("https://m.youtube.com/playlist?list=WL") },
-                        label = { Text("Watch Later") },
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = { onOpenYouTubeUrl("https://m.youtube.com/feed/history") },
-                        label = { Text("YouTube History") },
-                    )
-                }
-                Text(
-                    text = "Note: yt-dlp cannot post Likes/Comments directly. Tap any item above to view, like & comment with your saved Google login in Koy Browser.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
+        // Account & History only (per user request)
         item(key = "you_library_rows") {
             Column(
                 modifier = Modifier.padding(horizontal = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                PlayTubeDotHeader(label = "LIBRARY")
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -612,72 +543,10 @@ fun YouScreen(
                         )
                         PlayTubeMenuDivider()
                         PlayTubeMenuRow(
-                            icon = Icons.Rounded.VideoLibrary,
-                            title = "Watch later",
-                            onClick = { onOpenYouTubeUrl("https://m.youtube.com/playlist?list=WL") },
-                        )
-                        PlayTubeMenuDivider()
-                        PlayTubeMenuRow(
-                            icon = Icons.Rounded.DownloadDone,
-                            title = "Downloads",
-                            trailingText = "${completedDownloads.size}",
-                            onClick = onOpenDownloads,
-                        )
-                        PlayTubeMenuDivider()
-                        PlayTubeMenuRow(
-                            icon = Icons.Rounded.MusicNote,
-                            title = "Saved Music / MP3",
-                            trailingText = "${audioDownloads.size}",
-                            onClick = onOpenDownloads,
-                        )
-                    }
-                }
-
-                PlayTubeDotHeader(label = "SUPPORT")
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column {
-                        PlayTubeMenuRow(
                             icon = Icons.Rounded.Settings,
                             title = "Settings",
                             trailingText = "v1.0.4",
                             onClick = onOpenSettings,
-                        )
-                        PlayTubeMenuDivider()
-                        PlayTubeMenuRow(
-                            icon = Icons.Rounded.Restore,
-                            title = "Restore saved downloads",
-                            onClick = onRestoreOldDownloads,
-                        )
-                        PlayTubeMenuDivider()
-                        PlayTubeMenuRow(
-                            icon = Icons.Rounded.AccountCircle,
-                            title = if (isSignedIn) "YouTube Account (Signed in)" else "Sign in Google / YouTube",
-                            onClick = onOpenYouTubeSignIn,
-                        )
-                    }
-                }
-
-                PlayTubeDotHeader(label = "LEGAL")
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column {
-                        PlayTubeMenuRow(
-                            icon = Icons.Rounded.History,
-                            title = "Liked Videos",
-                            onClick = { onOpenYouTubeUrl("https://m.youtube.com/playlist?list=LL") },
-                        )
-                        PlayTubeMenuDivider()
-                        PlayTubeMenuRow(
-                            icon = Icons.Rounded.VideoLibrary,
-                            title = "Subscriptions",
-                            onClick = { onOpenYouTubeUrl("https://m.youtube.com/feed/subscriptions") },
                         )
                     }
                 }

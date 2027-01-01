@@ -636,61 +636,6 @@ fun SettingsScreen(
             }
         }
 
-        // Maintenance & Engine Diagnostics
-        SectionCard(title = "Engine & Maintenance") {
-            InfoRow("yt-dlp Version", state.engineInfo.ytDlpVersion + if (state.engineInfo.overlayActive) " (Updated)" else "")
-            InfoRow("yt-dlp-ejs Version", state.engineInfo.ytDlpEjsVersion)
-            InfoRow("Python Runtime", state.engineInfo.pythonVersion)
-            InfoRow("FFmpeg Engine", state.ffmpegVersion)
-            InfoRow("JS Runtime (YouTube EJS)", state.engineInfo.jsRuntimeStatus)
-            InfoRow("Temporary Files", Formatters.formatBytes(state.tempFilesBytes))
-
-            if (!state.statusBanner.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = state.statusBanner!!,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedButton(
-                    onClick = { viewModel.clearTempFiles(onShowMessage) },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Rounded.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Clear Temp")
-                }
-                Button(
-                    onClick = { viewModel.updateExtractor(onShowMessage) },
-                    enabled = !state.isUpdatingExtractor,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    if (state.isUpdatingExtractor) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = Color.White,
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Updating…")
-                    } else {
-                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Update yt-dlp")
-                    }
-                }
-            }
-        }
-
         Spacer(modifier = Modifier.height(12.dp))
     }
 }
